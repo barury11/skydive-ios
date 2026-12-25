@@ -8,6 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 args=(-swift-version 6 -strict-concurrency=complete -target arm64-apple-ios26.0 -sdk "$sdk" -parse-as-library)
 xcrun swiftc "${args[@]}" -emit-module -module-name CellUse Sources/CellUse/*.swift -emit-module-path "$tmp/CellUse.swiftmodule"
+xcrun swiftc "${args[@]}" -typecheck -module-name CellUseTunnel Sources/CellUseTunnel/*.swift
 xcrun swiftc "${args[@]}" -typecheck -module-name PhoneIsland -application-extension \
   Examples/SharedBrand/*.swift Examples/SkydiveActivity/*.swift
 # Supply only the shape of the phone connection. Never link the test double

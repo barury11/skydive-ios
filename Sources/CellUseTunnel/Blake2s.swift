@@ -41,7 +41,16 @@ enum Blake2s {
     }
 
     private static func compress(_ h: inout [UInt32], _ block: [UInt8], _ count: UInt64, last: Bool) {
-        let m = (0..<16).map { i in (0..<4).reduce(UInt32(0)) { $0 | UInt32(block[i * 4 + $1]) << (8 * UInt32($1)) } }
+        // Explicit little-endian loads keep the Swift 6.3 type checker out of a nested map/reduce.
+        var m = [UInt32](repeating: 0, count: 16)
+        for i in m.indices {
+            let start = 4 * i
+            var word = UInt32(block[start])
+            word |= UInt32(block[start + 1]) << 8
+            word |= UInt32(block[start + 2]) << 16
+            word |= UInt32(block[start + 3]) << 24
+            m[i] = word
+        }
         var v = h + iv
         v[12] ^= UInt32(truncatingIfNeeded: count)
         v[13] ^= UInt32(truncatingIfNeeded: count >> 32)
