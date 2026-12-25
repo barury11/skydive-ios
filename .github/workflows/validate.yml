@@ -2,7 +2,7 @@ name: Validate cell-use
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, codex/iphone-live]
     paths:
       - Runtime/**
       - Examples/**
