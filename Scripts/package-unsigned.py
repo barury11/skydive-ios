@@ -14,6 +14,19 @@ for binary in [app / "CellUseDemo", *app.glob("*.dylib")]:
     data = binary.read_bytes()
     if b"AVConference.framework/" in data or b"DHAVConferenceReceiver" in data:
         raise SystemExit(f"Unexpected private AVConference receiver in {binary.name}")
+    if b"/realtime/sd" in data or b"/backend-api/wham/usage" in data:
+        raise SystemExit(f"Legacy Skydive service reference in {binary.name}")
+if list(app.rglob("WebRTC.framework")):
+    raise SystemExit("Unexpected legacy WebRTC runtime")
+import plistlib
+with (app / "Info.plist").open("rb") as f:
+    info = plistlib.load(f)
+for key in ["NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription", "NSSupportsLiveActivities"]:
+    if not info.get(key):
+        raise SystemExit(f"Missing {key}")
+if "audio" not in info.get("UIBackgroundModes", []):
+    raise SystemExit("Missing audio background mode")
+print("Checked voice, Live Activity and removal of the legacy service")
 output = root / ".build/cell-use-demo-unsigned.ipa"
 with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
     for path in sorted(app.rglob("*")):

@@ -71,7 +71,13 @@ private struct PlanVault: Codable {
     private var renewing = false
     private(set) var ready = false
     private(set) var models: [Model] = []
-    var selected = ""
+    var selected = "" {
+        didSet {
+            if let id = vault.active, !selected.isEmpty {
+                UserDefaults.standard.set(selected,forKey:"live.model." + id)
+            }
+        }
+    }
     var browserURL: URL?
     var saved: [(id:String,label:String)] { vault.accounts.map { ($0.id,$0.label) } }
     var currentID: String? { vault.active }
@@ -162,7 +168,10 @@ private struct PlanVault: Codable {
         let data = try await PlanHTTP.fetch(request)
         models = try JSONDecoder().decode(Catalog.self,from:data).models.filter { $0.visibility == "list" && !$0.slug.isEmpty }
         guard let first = models.first else { throw PlanStream.Failure.unavailable }
-        if !models.contains(where:{ $0.slug == selected }) { selected = first.slug }
+        let last = UserDefaults.standard.string(forKey:"live.model." + (vault.active ?? ""))
+        if !models.contains(where:{ $0.slug == selected }) {
+            selected = models.first(where: { $0.slug == last })?.slug ?? first.slug
+        }
     }
 
     func logout() async throws -> Bool {

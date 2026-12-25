@@ -1,6 +1,7 @@
 import ActivityKit
 import SwiftUI
 import WidgetKit
+import AppIntents
 
 private struct Badge: View {
     let size: CGFloat
@@ -30,7 +31,7 @@ private struct Badge: View {
                 Badge(size:48,turns:context.state.turns)
                 VStack(alignment:.leading,spacing:3) {
                     HStack(spacing:6) {
-                        Text("Skydive").font(.headline)
+                        Text("Skydive · Plan").font(.headline)
                         if let note = context.state.feedbackNote, note.needsAlert {
                             Text(context.state.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         }
@@ -40,21 +41,28 @@ private struct Badge: View {
                     } else if let note = context.state.feedbackNote, note.needsAlert {
                         Text(verbatim:note.text).font(.subheadline).lineLimit(3).privacySensitive()
                     } else {
-                        Text(context.state.sharingActive ? "Sharing screen and microphone" : context.state.title)
+                        Text(context.state.sharingActive ? "Sesja na iPhonie" : context.state.title)
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
-                Image(systemName:"chevron.right").foregroundStyle(.secondary)
+                Button(intent:EndPhoneSession()) {
+                    Image(systemName:"stop.fill").foregroundStyle(.red)
+                }.accessibilityLabel("Zakończ sesję")
             }.padding(18)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { Badge(size:40,turns:context.state.turns) }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(spacing:3) {
-                        Text("Skydive").font(.headline)
+                        Text("Skydive · Plan").font(.headline)
                         Text(context.state.title).font(.caption).foregroundStyle(.secondary)
                     }
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    Button(intent:EndPhoneSession()) {
+                        Image(systemName:"stop.fill").foregroundStyle(.red)
+                    }.accessibilityLabel("Zakończ sesję")
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment:.leading,spacing:4) {
@@ -69,6 +77,11 @@ private struct Badge: View {
                         }
                     }
                     .padding(.horizontal,8).padding(.bottom,6)
+                    if context.state.sharingActive {
+                        Button(intent:InterruptPhoneTurn()) {
+                            Label("Przerwij",systemImage:"xmark.circle")
+                        }.font(.caption)
+                    }
                 }
             } compactLeading: {
                 Badge(size:22,turns:context.state.turns)

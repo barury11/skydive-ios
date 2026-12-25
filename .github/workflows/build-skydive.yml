@@ -10,7 +10,7 @@ on:
         default: wireguard
         required: true
   push:
-    branches: [main]
+    branches: [main, codex/iphone-live]
     paths-ignore:
       - 'Docs/**'
       - '**/*.md'
@@ -71,7 +71,7 @@ jobs:
               echo "::error::Unexpected extension in WireGuard IPA"
               exit 1
             fi
-            output=Skydive-WireGuard-unsigned.ipa
+            output=Skydive-PlanLive-WireGuard-unsigned.ipa
           else
             unzip -Z1 "$ipa" "$app/PlugIns/GlideTunnel.appex/GlideTunnel"
             output=Skydive-unsigned.ipa

@@ -65,7 +65,7 @@ public struct PlanStep: Decodable, Sendable {
     let x, y: Double?
     let text: String?
 
-    public func checked(goal: String, allowInput: Bool) throws -> PhoneAction {
+    public func checked(goal: String, allowInput: Bool, horizontal: Bool = false) throws -> PhoneAction {
         guard !message.isEmpty, message.count <= 500 else { throw PlanStream.Failure.invalid }
         if action == "finish" { return .finish }
         guard allowInput else { throw PlanStream.Failure.invalid }
@@ -78,6 +78,10 @@ public struct PlanStep: Decodable, Sendable {
         case "scroll_down", "scroll_up":
             let start = action == "scroll_down" ? 0.72 : 0.32
             result = .swipe(fromX: 0.5, fromY: start, toX: 0.5, toY: 1.04-start, duration: 0.45)
+        case "swipe_left", "swipe_right":
+            guard horizontal, let swipe = (action == "swipe_left" ? LiveShortcut.left : .right).swipe
+            else { throw PlanStream.Failure.invalid }
+            result = swipe
         case "type":
             guard let text, goal.contains(text) else { throw PlanStream.Failure.invalid }
             result = .typeText(text)
