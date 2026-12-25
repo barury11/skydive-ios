@@ -1,0 +1,68 @@
+name: Build Skydive IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'Docs/**'
+      - '**/*.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: skydive-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Unsigned iPhone build and Swift tests
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare XcodeGen, ripgrep and Rust
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          command -v xcodegen || brew install xcodegen
+          command -v rg || brew install ripgrep
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
+            sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --no-modify-path
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Configure unsigned build
+        run: |
+          cp Config/Local.xcconfig.example Config/Local.xcconfig
+          sed -i '' 's/^PROBE_BUNDLE_ID = .*/PROBE_BUNDLE_ID = io.github.barury11.skydive/' Config/Local.xcconfig
+
+      - name: Build, package and test with the upstream script
+        run: bash Scripts/build-macos.sh
+
+      # The script packages the app before running its host-side Swift tests.
+      - name: Verify IPA and embedded extensions
+        id: verify
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          ipa=.build/cell-use-demo-unsigned.ipa
+          unzip -tq "$ipa"
+          app=Payload/CellUseDemo.app
+          for item in CellUseDemo PlugIns/GlideTunnel.appex/GlideTunnel PlugIns/SkydiveActivity.appex/SkydiveActivity; do
+            unzip -Z1 "$ipa" "$app/$item"
+          done
+          cp "$ipa" Skydive-unsigned.ipa
+
+      - name: Upload Skydive-unsigned.ipa
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: Skydive-unsigned.ipa
+          archive: false
+          if-no-files-found: error
