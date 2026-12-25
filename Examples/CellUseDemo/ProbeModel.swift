@@ -158,6 +158,24 @@ final class ProbeModel {
         !selectedGate.attempted && !selectedGate.armed && sequenceGate.stage == .idle
     }
     var glideStatus = ""
+    func armPlan(goal: String, model: String, access: String, limit: Int) throws {
+        guard readyToStream, let session, liveFrameSignal == nil, [0,1,3].contains(limit) else {
+            throw GlideReconnectError.busy
+        }
+        let generation = evidence.generation
+        let agent = PlanAgent(goal:goal,model:model,access:access,limit:limit,
+            unchanged: { [weak self] sample in
+                guard let self, self.backgrounded, self.evidence.generation == generation,
+                      self.inputReady, let current = self.latestFrame else { return false }
+                return PlanAgent.similar(sample,to:current.image)
+            }, update: { [weak self] status in
+                guard let self, self.evidence.generation == generation else { return }
+                self.glideStatus = status
+            })
+        glideStatus = ""
+        armRuntime(session:session,agent:agent,provider:"ChatGPT plan",demo:"Plan")
+    }
+
     func armGlide(goal: String, key: String?) {
         guard canArmControlDemo, let session else { return }
         let agent: any PhoneAgent

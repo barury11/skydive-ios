@@ -19,6 +19,27 @@ import CryptoKit
         listener = try NWListener(using:params)
     }
 
+    let planNonce = UUID().uuidString
+    private(set) var callbackClientID: String?
+    private var receivedCallback = false
+
+    func planURL(hostID: String, clientID: String?) -> URL {
+        let hash = Data(SHA256.hash(data: Data(verifier.utf8))).base64EncodedString()
+            .replacingOccurrences(of:"+",with:"-").replacingOccurrences(of:"/",with:"_")
+            .replacingOccurrences(of:"=",with:"")
+        var url = URLComponents(string: "https://auth.openai.com/api/accounts/authorize")!
+        var values = [
+            "client_id": clientID ?? "dynamic_agent_client",
+            "ext_agent_host_id": hostID, "response_type": "code", "redirect_uri": Self.redirect,
+            "scope": "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
+            "resource": "https://api.openai.com/v1", "state": state, "nonce": planNonce,
+            "code_challenge": hash, "code_challenge_method": "S256"
+        ]
+        if clientID == nil { values["agent_name_hint"] = "Skydive iOS – Plan" }
+        url.queryItems = values.map { URLQueryItem(name: $0.key, value: $0.value) }
+        return url.url!
+    }
+
     func authorizeURL(client:String) -> URL {
         let hash = Data(SHA256.hash(data:Data(verifier.utf8))).base64EncodedString()
             .replacingOccurrences(of:"+",with:"-").replacingOccurrences(of:"/",with:"_")
@@ -86,7 +107,14 @@ import CryptoKit
                       let fields = url.queryItems, fields.filter({ $0.name == "state" }).map(\.value) == [self.state] else {
                     self.close(connection); return
                 }
-                let code = fields.first(where:{ $0.name == "code" })?.value
+                guard !self.receivedCallback,
+                      fields.filter({ $0.name == "client_id" }).count <= 1,
+                      fields.filter({ $0.name == "code" }).count <= 1 else {
+                    self.close(connection); return
+                }
+                self.receivedCallback = true
+                self.callbackClientID = fields.first(where: { $0.name == "client_id" })?.value
+                let code = fields.contains(where: { $0.name == "error" }) ? nil : fields.first(where:{ $0.name == "code" })?.value
                 let response = "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nReturn to Skydive to finish."
                 connection.send(content:Data(response.utf8),completion:.contentProcessed { _ in connection.cancel() })
                 if let code, !code.isEmpty { self.events.continuation.yield(code) }

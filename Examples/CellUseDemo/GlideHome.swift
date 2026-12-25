@@ -2,12 +2,12 @@ import SwiftUI
 import SafariServices
 import UniformTypeIdentifiers
 
-private struct ApprovalPage: Identifiable {
+struct ApprovalPage: Identifiable {
     let url: URL
     let id = UUID()
 }
 
-private struct ApprovalBrowser: UIViewControllerRepresentable {
+struct ApprovalBrowser: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> SFSafariViewController {
         SFSafariViewController(url:url)
@@ -23,6 +23,7 @@ struct GlideHome: View {
     @State private var reconnect: Task<Void,Never>?
     private var canStart: Bool { returning || model.phoneReady }
     @State private var login: Task<Void,Never>?
+    @State private var planMode = false
     @State private var settings = false
     @State private var setup = false
     @State private var authorize = false
@@ -83,7 +84,7 @@ struct GlideHome: View {
     private func handleShortcut() {
         guard phase == .active, SkydiveLaunch.shared.consume() else { return }
         guard !live.active, reconnect == nil, !account.busy, !setup, !authorize,
-              !share, !inbox.presented, page == nil else { return }
+              !share, !planMode, !inbox.presented, page == nil else { return }
         if settings {
             settings = false
             problem = "Settings closed. Tap Start session when you’re ready."
@@ -164,7 +165,7 @@ struct GlideHome: View {
                 Spacer(minLength:compact ? 12 : 30)
                 let d = min(orbSize,geo.size.width*0.46,geo.size.height*(compact ? 0.15 : 0.25))
                 SkydiveBloom(size:d,listening:live.streaming,
-                             visible:!setup && !settings && page == nil && !share && !authorize)
+                             visible:!planMode && !setup && !settings && page == nil && !share && !authorize)
                     .scaleEffect(reduceMotion ? 1 : (live.streaming ? 1.055 : (live.active || reconnect != nil ? 0.96 : 1)))
                     .animation(reduceMotion ? nil : .spring(duration:0.45,bounce:0.19),value:live.streaming)
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.22),value:live.active || reconnect != nil)
@@ -241,6 +242,14 @@ struct GlideHome: View {
                     .contentShape(Capsule())
                 }.buttonStyle(.plain).frame(maxWidth:380)
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.24),value:live.active)
+                if !live.active && !account.busy && reconnect == nil {
+                    Button { planMode = true } label: {
+                        Label("Zadanie z planu ChatGPT", systemImage:"rectangle.and.hand.point.up.left")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth:380,minHeight:44)
+                            .background(.white.opacity(0.82),in:Capsule())
+                    }.buttonStyle(.plain).padding(.top,12)
+                }
                 if !account.busy && !account.signedIn {
                     Button("Sign in with a code instead") { usingCode = true; authorize = true }
                         .font(.subheadline).padding(.top,16)
@@ -254,7 +263,7 @@ struct GlideHome: View {
                 }
                 Color.clear.frame(height:compact ? 12 : 30).accessibilityHidden(true)
             }.padding(.horizontal,24)
-            if textSize.isAccessibilitySize {
+            if compact || textSize.isAccessibilitySize {
                 ScrollView { content.frame(minHeight:geo.size.height) }
                     .scrollBounceBehavior(.basedOnSize)
             } else {
@@ -283,6 +292,7 @@ struct GlideHome: View {
                     }
             }.presentationDetents([.medium,.large])
         }
+        .sheet(isPresented:$planMode) { PlanPanel(model:model) }
         .sheet(isPresented:$settings) {
             SkydiveSettings(model:model,account:account,diagnostics:live.diagnostics)
                 .onDisappear { if !account.signedIn { problem = "" } }
@@ -486,7 +496,7 @@ private struct RunDetails: View {
         NavigationStack {
             List {
                 if account.signedIn {
-                    Section("Account usage") {
+                    Section("Account usage · excludes separate Skydive promotions") {
                         if let usage {
                             ForEach(usage.windows.indices,id:\.self) { i in
                                 let window = usage.windows[i]

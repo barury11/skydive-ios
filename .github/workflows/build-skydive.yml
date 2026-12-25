@@ -86,3 +86,6 @@ jobs:
           path: ${{ steps.verify.outputs.ipa }}
           archive: false
           if-no-files-found: error
+
+      - name: Test browser callback and plan registration parameters
+        run: bash Scripts/test-login.sh

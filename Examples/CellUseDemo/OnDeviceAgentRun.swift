@@ -37,6 +37,14 @@ final class OnDeviceAgentRun {
             configuration.maximumDecisionFrameAge = 10
             configuration.maximumDecisions = 4
         }
+        if demo == "Plan" {
+            configuration.initialDelay = 4
+            configuration.runTimeout = 25
+            configuration.maximumDecisionFrameAge = 13
+            configuration.decisionTimeout = 12
+            configuration.maximumInputs = 3
+            configuration.maximumDecisions = 4
+        }
         if extended { configuration.initialDelay = 60; configuration.runTimeout = 95 }
         self.demo = demo
         runtime = CellUseRuntime(runID: runID, session: session, agent: agent, configuration: configuration)

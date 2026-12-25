@@ -1,3 +1,5 @@
+> **Fork · iPhone · build 77** — [Zadanie z planu ChatGPT — instrukcja po polsku](Docs/plan-iphone.md). This additional mode uses separate, consented ChatGPT plan access for short screenshot-based tasks. The original Start session button still uses Skydive.
+
 <div align="center">
   <img src="Docs/Brand/skydive.webp" width="100%" alt="Skydive for iOS — Control your iPhone by voice">
   <br><br>
