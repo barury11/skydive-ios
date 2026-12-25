@@ -25,10 +25,23 @@ if [[ "${PLAN_BUILD_HOST:-xcode-27}" == macos-26-intel ]]; then
   # The pinned manifest uses PackageDescription 6.4 for the .v27 spelling.
   # Keep the actual 27.0 target. Restore the original even if Xcode fails.
   manifest=.build/devicehub/Packages/DeviceHubKit/Package.swift
-  original="$(mktemp)"
-  cp "$manifest" "$original"
-  trap 'cp "$original" "$manifest"; rm -f "$original"' EXIT
-  python3 Scripts/plan-sdk26.py "$manifest"
+  lifecycle=.build/devicehub/Packages/DeviceHubKit/Sources/DeviceHubTransport/NativeSessionLifecycle.swift
+  client=.build/devicehub/Sources/DeviceHubLive/DeviceHubNativeSessionClient.swift
+  original="$(mktemp -d)"
+  for path in "$manifest" "$lifecycle" "$client"; do
+    cp "$path" "$original/"
+  done
+  restore_sdk_sources() {
+    for path in "$manifest" "$lifecycle" "$client"; do
+      cp "$original/$(basename "$path")" "$path"
+    done
+    rm -f "$original/Package.swift" "$original/NativeSessionLifecycle.swift" "$original/DeviceHubNativeSessionClient.swift"
+    rmdir "$original"
+  }
+  trap restore_sdk_sources EXIT
+  for path in "$manifest" "$lifecycle" "$client"; do
+    python3 Scripts/plan-sdk26.py "$path"
+  done
 fi
 bash Scripts/build-glide-pairing.sh
 case "${SKYDIVE_TUNNEL:-embedded}" in

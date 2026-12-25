@@ -1,4 +1,4 @@
-"""Adapt build metadata in temporary copies only. Never change device code or the minimum iOS version."""
+"""Use explicit Swift 6.3 syntax in temporary copies. Preserve iOS 27 and device behavior."""
 from pathlib import Path
 import sys
 
@@ -10,6 +10,27 @@ def adapt(path: Path) -> None:
             ("// swift-tools-version: 6.4", "// swift-tools-version: 6.3"),
             (".iOS(.v27),", '.iOS("27.0"),'),
         ]
+    elif path.name == "NativeSessionLifecycle.swift":
+        replacements = [
+            ("throws(NativeSessionFailure) -> Void = { _ in",
+             "throws(NativeSessionFailure) -> Void = { _ async throws(NativeSessionFailure) in"),
+        ]
+    elif path.name == "DeviceHubNativeSessionClient.swift":
+        # Swift 6.3 does not consistently infer typed throws on a closure.
+        replacements = []
+        for args, call in [
+            ("request", "factory.makePairingSession"),
+            ("request", "factory.makeRemoteSession"),
+            ("request", "factory.verifyRemotePairing"),
+            ("command", "executor.send"),
+            ("requestID, outcome", "executor.completePersistence"),
+            ("", "executor.start"),
+            ("", "executor.cancel"),
+        ]:
+            head = "{ " + args + " in" if args else "{"
+            tail = "\n" + (" " * (12 if "," in args else 16)) + "try await " + call + "("
+            explicit = "{ " + (args or "()") + " async throws(NativeSessionFailure) in"
+            replacements.append((head + tail, explicit + tail))
     elif path.name == "build-protocol-xcframework.sh":
         replacements = [
             (r"'^Xcode 27(\.|$)'", r"'^Xcode 26[.]6([.]|$)'"),
