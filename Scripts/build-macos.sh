@@ -17,16 +17,21 @@ export RUSTUP_TOOLCHAIN=1.95.0
 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
 rustup target add --toolchain "$RUSTUP_TOOLCHAIN" aarch64-apple-ios aarch64-apple-ios-sim
 bash Scripts/build-glide-pairing.sh
-xcodegen generate --spec project.yml
-xcodebuild -resolvePackageDependencies -project CellUseDemo.xcodeproj -scheme CellUseDemo
+case "${SKYDIVE_TUNNEL:-embedded}" in
+  embedded) spec=project.yml; project=CellUseDemo.xcodeproj ;;
+  wireguard) spec=project-wireguard.yml; project=SkydiveWireGuard.xcodeproj ;;
+  *) echo "Invalid SKYDIVE_TUNNEL (expected embedded or wireguard)" >&2; exit 1 ;;
+esac
+xcodegen generate --spec "$spec"
+xcodebuild -resolvePackageDependencies -project "$project" -scheme CellUseDemo
 # This compiles the actual device target without importing any signing credentials.
-xcodebuild -project CellUseDemo.xcodeproj -scheme CellUseDemo \
+xcodebuild -project "$project" -scheme CellUseDemo \
   -skipMacroValidation \
   -configuration Debug -destination 'generic/platform=iOS' \
   -derivedDataPath .build/DerivedData CODE_SIGNING_ALLOWED=NO build
 echo 'Unsigned device app: .build/DerivedData/Build/Products/Debug-iphoneos/CellUseDemo.app'
 python3 Scripts/package-unsigned.py
-echo 'For installation, open CellUseDemo.xcodeproj and select your signing team and connected iPhone.'
+echo "For installation, open $project and select your signing team and connected iPhone."
 # Run integration tests after packaging so a failed host-only diagnostic can be
 # investigated on the phone. Failure still fails this script and the CI job.
 swift test
