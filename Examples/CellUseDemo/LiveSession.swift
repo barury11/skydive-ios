@@ -27,8 +27,10 @@ struct LiveOptions {
     private var options = LiveOptions(language:"pl-PL",networkSpeech:false,voice:true,spoken:true,hidden:false,observe:false,limit:0)
     private var selected = ""
     private var turn = LiveTurn()
-    private var work, clearNote, monitor: Task<Void,Never>?
-    private var sessionID = UUID()
+    @ObservationIgnored private var work: Task<Void,Never>?
+    @ObservationIgnored private var clearNote: Task<Void,Never>?
+    @ObservationIgnored private var monitor: Task<Void,Never>?
+    @ObservationIgnored private var health: Task<Void,Never>?
     private var phoneID = ""
     private var sceneSince = Date()
     private var awaitingExit = false
@@ -73,7 +75,6 @@ struct LiveOptions {
             if !phone.closing { await phone.stop() }
             throw error
         }
-        sessionID = UUID()
         lines.removeAll()
         requests = 0
         images = 0
@@ -107,12 +108,36 @@ struct LiveOptions {
             }
         }
         if options.voice { activity.follow(voice) }
+        health = Task { [weak self] in
+            var lost = 0
+            while !Task.isCancelled {
+                do { try await Task.sleep(for:.seconds(1)) } catch { return }
+                guard let self, self.active else { return }
+                guard self.connected else {
+                    self.stop("Utracono połączenie z telefonem. Sprawdź WireGuard.")
+                    return
+                }
+                if !self.sharing || !self.phone.backgrounded {
+                    lost = 0
+                } else {
+                    lost = self.latest(after:.distantPast) == nil ? lost + 1 : 0
+                    if lost >= 4 {
+                        self.pause("Brak aktualnego obrazu. Ustaw iPhone’a pionowo i sprawdź połączenie.")
+                    }
+                }
+            }
+        }
     }
 
     private func idle() {
         guard sharing else { return }
         message = options.voice ? "Mów lub wpisz polecenie. Możesz przejść do innej aplikacji." : "Wpisz polecenie i wybierz, gdzie mam je wykonać."
-        activity.update(.sharing)
+        showListeningState()
+    }
+
+    private func showListeningState() {
+        if options.voice { activity.update(.sharing) }
+        else if let note = SessionNote(.progress,"Czekam na tekst") { activity.update(.feedback(note)) }
     }
 
     func scene(background: Bool) {
@@ -123,7 +148,12 @@ struct LiveOptions {
         activity.setBackgrounded(background)
         if background, awaitingExit { awaitingExit = false; return }
         if processing { cancel() }
-        if !background, sharing, options.voice { activity.ensureActive() }
+        if !background, sharing { activity.ensureActive() }
+    }
+
+    func returning() {
+        // iOS passes through inactive on its way from background to foreground.
+        if phone.backgrounded, sharing, processing { cancel() }
     }
 
     func pause(_ reason: String = "Udostępnianie i mikrofon są wstrzymane.") {
@@ -154,12 +184,12 @@ struct LiveOptions {
         active = false
         paused = false
         closing = true
-        sessionID = UUID()
         invalidate()
         LiveControls.stop = nil
         LiveControls.cancel = nil
         voice.stop()
         activity.end()
+        health?.cancel()
         monitor?.cancel()
         phone.liveFrameSignal?.finish()
         phone.liveFrameSignal = nil
@@ -185,6 +215,7 @@ struct LiveOptions {
 
     func cancel() {
         guard sharing else { return }
+        voice.discardPendingWords()
         invalidate()
         idle()
         message = "Przerwano. Czekam na kolejne polecenie."
@@ -203,12 +234,14 @@ struct LiveOptions {
             transcript = text
             return
         }
+        partial = false
         submit(text,waitForSwitch:false)
     }
 
     func submit(_ raw: String, waitForSwitch: Bool) {
         let goal = raw.trimmingCharacters(in:.whitespacesAndNewlines)
         guard sharing, !goal.isEmpty else { return }
+        if partial { voice.discardPendingWords() }
         invalidate()
         guard goal.count <= 800 else { message = "Skróć polecenie do 800 znaków."; return }
         let local = LiveShortcut.parse(goal,control:options.limit > 0)
@@ -218,12 +251,13 @@ struct LiveOptions {
         case .cancel: cancel(); return
         default: break
         }
-        let watching = options.observe && ["obserwuj ","powiadom mnie gdy ","watch "].contains(where:goal.lowercased().hasPrefix)
+        let lower = goal.lowercased()
+        let watching = options.observe && ["obserwuj ","powiadom mnie gdy ","watch "].contains { lower.hasPrefix($0) }
         let token = turn.begin(limit:watching ? 0 : options.limit)
         let history = lines.suffix(8).map { ($0.user ? "User: " : "Assistant: ") + String($0.text.prefix(450)) }.joined(separator:"\n")
         remember(goal,user:true)
         processing = true
-        let open = options.limit > 0 && !watching && ["otwórz ","uruchom ","open ","launch "].contains(where:goal.lowercased().hasPrefix)
+        let open = options.limit > 0 && !watching && ["otwórz ","uruchom ","open ","launch "].contains { lower.hasPrefix($0) }
         let switches = local == .home || local == .maps || local == .spotify || local == .clock || open
         awaitingExit = !phone.backgrounded && (waitForSwitch || switches)
         work = Task { [weak self] in
@@ -236,7 +270,7 @@ struct LiveOptions {
                 }
                 if let local {
                     try await self.shortcut(local,token:token)
-                    self.complete("Wykonano gest. Sprawdź ekran.",token:token,speak:false)
+                    self.complete("Polecenie przekazane. Sprawdź ekran.",token:token,speak:false)
                     return
                 }
                 var steps = [String]()
@@ -306,7 +340,7 @@ struct LiveOptions {
         if speak && options.spoken && options.voice { voice.speak(text) }
         clearNote = Task { [weak self] in
             do { try await Task.sleep(for:.seconds(7)) } catch { return }
-            if self?.sharing == true { self?.activity.update(.sharing) }
+            if self?.sharing == true { self?.showListeningState() }
         }
     }
 
@@ -389,7 +423,7 @@ struct LiveOptions {
                 instructions:LivePrompt.rules(control:canAct,image:outside,watching:watching),text:text,jpeg:data)
             try check(token)
             responseMS = Int((ProcessInfo.processInfo.systemUptime-start)*1000)
-            let step = try JSONDecoder().decode(PlanStep.self,from:Data(result.utf8))
+            let step = try PlanStep.decodeReply(result)
             if watching, step.action == "wait" {
                 guard sent < 5, ContinuousClock.now < until else { throw GlideError("Koniec obserwacji. Nie potwierdzono zdarzenia.") }
                 progress("Czekam na zmianę ekranu…")
@@ -414,7 +448,11 @@ struct LiveOptions {
             try await deliver(action,token:token,frame:current)
             lastAction = action
             lastSample = sample
-            events.append(action.kind)
+            switch action {
+            case let .tap(x,y): events.append("tap at (\(Int(x*100))%, \(Int(y*100))%)")
+            case .swipe: events.append(step.action)
+            default: events.append(action.kind)
+            }
             after = Date().addingTimeInterval(0.17)
             if turn.remaining == 0 {
                 _ = try await settled(token,after:after)
@@ -441,11 +479,13 @@ struct LiveOptions {
         default: throw PlanStream.Failure.invalid
         }
         try check(token)
-        guard let device = phone.session, phone.inputReady, latest(after:.distantPast) != nil,
+        let state = UIApplication.shared.applicationState
+        guard state == (phone.backgrounded ? .background : .active),
+              let device = phone.session, phone.inputReady, latest(after:.distantPast) != nil,
               turn.reserve(token) else { throw GlideError("Telefon nie jest jeszcze gotowy.") }
         if let app {
             let (opened,_) = try await launcher.openApp(app) {
-                self.sharing && self.turn.accepts(token) && self.connected
+                self.sharing && self.turn.accepts(token) && self.connected && UIApplication.shared.isProtectedDataAvailable
             }
             guard opened else { throw GlideError("Nie udało się potwierdzić otwarcia. Otwórz aplikację ręcznie.") }
         } else {
@@ -463,7 +503,8 @@ struct LiveOptions {
         let width = frame.image.width, height = frame.image.height
         try await PhoneInputDelivery.deliver(action,settleVertical:true,contextIsValid:{
             guard self.sharing, self.turn.accepts(token), self.phone.backgrounded, self.phone.inputReady,
-                  self.connected, UIApplication.shared.isProtectedDataAvailable,
+                  self.connected, UIApplication.shared.applicationState == .background,
+                  UIApplication.shared.isProtectedDataAvailable,
                   let current = self.latest(after:.distantPast) else { return false }
             return current.image.width == width && current.image.height == height
         },send:{ event in

@@ -52,4 +52,14 @@ final class LiveTurnTests: XCTestCase {
         for i in 120...240 { next[i] = 100 }
         XCTAssertFalse(LiveScreen.unchanged(frame,next))
     }
+    func testReplyFenceAndActionPolicy() throws {
+        let one = #"{"action":"swipe_left","message":"Dalej"}"#
+        let step = try PlanStep.decodeReply("```json\n" + one + "\n```")
+        XCTAssertThrowsError(try step.checked(goal:"test",allowInput:false,horizontal:true))
+        XCTAssertThrowsError(try step.checked(goal:"test",allowInput:true))
+        XCTAssertEqual(try step.checked(goal:"test",allowInput:true,horizontal:true),LiveShortcut.left.swipe)
+        XCTAssertThrowsError(try PlanStep.decodeReply(one+one))
+        XCTAssertThrowsError(try PlanStep.decodeReply("```json\n" + one))
+        XCTAssertThrowsError(try PlanStep.decodeReply(#"{"action":"finish","message":"  "}"#))
+    }
 }

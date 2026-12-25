@@ -65,6 +65,22 @@ public struct PlanStep: Decodable, Sendable {
     let x, y: Double?
     let text: String?
 
+    /// Accept a single JSON object, optionally wrapped in one Markdown code fence.
+    /// No recovery from prose, truncated objects or multiple action proposals.
+    public static func decodeReply(_ data: String) throws -> PlanStep {
+        var value = data.trimmingCharacters(in:.whitespacesAndNewlines)
+        if value.hasPrefix("```") {
+            var lines = value.components(separatedBy:"\n")
+            guard lines.count >= 3, ["```json","```"].contains(lines.removeFirst().lowercased()),
+                  lines.removeLast() == "```" else { throw PlanStream.Failure.invalid }
+            value = lines.joined(separator:"\n")
+        }
+        guard let step = try? JSONDecoder().decode(PlanStep.self,from:Data(value.utf8)),
+              !step.message.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+              step.message.count <= 500 else { throw PlanStream.Failure.invalid }
+        return step
+    }
+
     public func checked(goal: String, allowInput: Bool, horizontal: Bool = false) throws -> PhoneAction {
         guard !message.isEmpty, message.count <= 500 else { throw PlanStream.Failure.invalid }
         if action == "finish" { return .finish }

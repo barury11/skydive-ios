@@ -236,6 +236,10 @@ private final class SpeechFeed: @unchecked Sendable {
         if restart { listen() }
     }
 
+    func discardPendingWords() {
+        if engine != nil && playback == nil && !partial.isEmpty { listen() }
+    }
+
     func stop() {
         cancelPlayback(restart:false)
         watchdog?.cancel()

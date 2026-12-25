@@ -27,6 +27,7 @@ struct GlideHome: View {
     @State private var history = false
     @State private var preparing = false
     @State private var problem = ""
+    @State private var success = ""
     @State private var goal = ""
     @State private var waitForApp = false
     @AppStorage("glide.connectedOnce") private var paired = false
@@ -70,6 +71,7 @@ struct GlideHome: View {
     }
     private var detail: String {
         if !problem.isEmpty { return problem }
+        if !success.isEmpty { return success }
         if !live.transcript.isEmpty { return live.transcript }
         if !live.message.isEmpty { return live.message }
         if !account.signedIn { return "Połącz plan ChatGPT, żeby rozmawiać o tym, co widzisz na ekranie." }
@@ -80,6 +82,7 @@ struct GlideHome: View {
     private func perform(_ body: @escaping @MainActor () async throws -> Void) {
         guard operation == nil else { return }
         problem = ""
+        success = ""
         operation = Task { @MainActor in
             defer { operation = nil; preparing = false }
             do { try await body() }
@@ -92,6 +95,8 @@ struct GlideHome: View {
                     case .tunnel: problem = "Włącz profil Skydive w WireGuard."
                     default: problem = "Sprawdź Wi-Fi, WireGuard i parowanie telefonu."
                     }
+                } else if preparing && !(error is PlanStream.Failure) && !(error is URLError) {
+                    problem = error.localizedDescription
                 } else { problem = PlanService.message(error) }
             }
         }
@@ -146,6 +151,8 @@ struct GlideHome: View {
                 if next == .background {
                     if preparing { operation?.cancel() }
                     live.scene(background:true)
+                } else if next == .inactive {
+                    live.returning()
                 } else if next == .active {
                     live.scene(background:false)
                     shortcut()
@@ -153,12 +160,13 @@ struct GlideHome: View {
             }
             .onChange(of:SkydiveLaunch.shared.pending) { _,_ in shortcut() }
             .onChange(of:busy) { _,value in if !value { shortcut() } }
+            .onChange(of:live.active) { _,value in if !value { goal = ""; typing = false } }
             .onReceive(NotificationCenter.default.publisher(for:UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
                 if preparing { operation?.cancel() }
                 live.stop("Telefon zablokowany. Sesja zakończona.")
             }
             .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)) { info in
-                if info.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue {
+                if (info.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue {
                     live.pause("Przerwano dźwięk. Wznów sesję, kiedy będziesz gotowy.")
                 }
             }
@@ -287,7 +295,7 @@ struct GlideHome: View {
                                 let key = try await account.access()
                                 _ = try await PlanService.request(access:key,model:account.selected,
                                     instructions:"Reply only with OK.",text:"Test",jpeg:nil)
-                                problem = "Model odpowiedział na test tekstowy."
+                                success = "Model odpowiedział na test tekstowy."
                             }
                         }.disabled(account.selected.isEmpty)
                         Button("Wyloguj",role:.destructive) {
@@ -338,6 +346,7 @@ struct GlideHome: View {
             List {
                 Section("Ostatnia sesja") {
                     LabeledContent("Zapytania",value:String(live.requests))
+                    LabeledContent("Klatki sprawdzone lokalnie",value:String(live.observedFrames))
                     LabeledContent("Przesłane obrazy",value:String(live.images))
                     LabeledContent("Wykonane ruchy",value:String(live.actions))
                     if live.responseMS > 0 { LabeledContent("Ostatnia odpowiedź modelu",value:"\(live.responseMS) ms") }
