@@ -46,8 +46,26 @@ jobs:
           set -euo pipefail
           xcodebuild -version
           xcrun swiftc --version
-          command -v xcodegen || brew install xcodegen
-          command -v rg || brew install ripgrep
+          if [[ "$PLAN_BUILD_HOST" == macos-26-intel ]]; then
+            # The Intel bottle may be unavailable. Avoid building the tools from source.
+            cd "$RUNNER_TEMP"
+            curl --proto '=https' --retry 3 -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.artifactbundle.zip -o xcodegen.zip
+            echo "ff0f326038509375ba0406181d6c3c395250c0a451e0a4cf4e7f918a6ee27529  xcodegen.zip" | shasum -a 256 -c -
+            unzip -q xcodegen.zip -d xcodegen-tools
+            generator="$(find "$RUNNER_TEMP/xcodegen-tools" -type f -path '*/bin/xcodegen' -print | sed -n '1p')"
+            test -n "$generator"
+            chmod +x "$generator"
+            "$generator" version
+            dirname "$generator" >> "$GITHUB_PATH"
+            curl --proto '=https' --retry 3 -fsSL https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-apple-darwin.tar.gz -o rg.tgz
+            echo "aa9183b0e0bfac03c5818895ad18b75001c402d230063898abfe5a58cd413caa  rg.tgz" | shasum -a 256 -c -
+            tar xzf rg.tgz
+            "$RUNNER_TEMP/ripgrep-16.0.0-x86_64-apple-darwin/rg" --version
+            echo "$RUNNER_TEMP/ripgrep-16.0.0-x86_64-apple-darwin" >> "$GITHUB_PATH"
+          else
+            command -v xcodegen || brew install xcodegen
+            command -v rg || brew install ripgrep
+          fi
           if ! command -v rustup >/dev/null; then
             curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
             sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --no-modify-path
