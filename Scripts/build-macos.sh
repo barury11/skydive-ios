@@ -10,12 +10,26 @@ for tool in python3 git rustup cargo rg xcodegen xcodebuild; do
 done
 # Drain all output: grep -q can close the pipe before xcodebuild writes its
 # build-number line, which makes xcodebuild crash under pipefail.
-xcodebuild -version | grep -E '^Xcode 27(\.|$)' >/dev/null || { echo 'Select Xcode 27 with xcode-select.' >&2; exit 1; }
+if [[ "${PLAN_BUILD_HOST:-xcode-27}" == macos-26-intel ]]; then
+  xcodebuild -version | grep -E '^Xcode 26[.]6([.]|$)' >/dev/null
+  xcrun swiftc --version | grep -E 'Swift version 6[.]3' >/dev/null
+else
+  xcodebuild -version | grep -E '^Xcode 27(\.|$)' >/dev/null || { echo 'Select Xcode 27 with xcode-select.' >&2; exit 1; }
+fi
 python3 Scripts/test-bootstrap.py
 python3 Scripts/bootstrap.py
 export RUSTUP_TOOLCHAIN=1.95.0
 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
 rustup target add --toolchain "$RUSTUP_TOOLCHAIN" aarch64-apple-ios aarch64-apple-ios-sim
+if [[ "${PLAN_BUILD_HOST:-xcode-27}" == macos-26-intel ]]; then
+  # The pinned manifest uses PackageDescription 6.4 for the .v27 spelling.
+  # Keep the actual 27.0 target. Restore the original even if Xcode fails.
+  manifest=.build/devicehub/Packages/DeviceHubKit/Package.swift
+  original="$(mktemp)"
+  cp "$manifest" "$original"
+  trap 'cp "$original" "$manifest"; rm -f "$original"' EXIT
+  python3 Scripts/plan-sdk26.py "$manifest"
+fi
 bash Scripts/build-glide-pairing.sh
 case "${SKYDIVE_TUNNEL:-embedded}" in
   embedded) spec=project.yml; project=CellUseDemo.xcodeproj ;;

@@ -3,6 +3,12 @@ name: Build Skydive IPA
 on:
   workflow_dispatch:
     inputs:
+      toolchain:
+        description: Build host (Intel is a fallback when the Xcode 27 pool is full)
+        type: choice
+        options: [xcode-27, macos-26-intel]
+        default: xcode-27
+        required: false
       tunnel:
         description: VPN provider (use WireGuard for free Apple ID signing)
         type: choice
@@ -19,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: skydive-ipa-${{ github.ref }}-${{ inputs.tunnel || 'wireguard' }}
+  group: skydive-ipa-${{ inputs.toolchain || 'macos-26-intel' }}-${{ github.ref }}-${{ inputs.tunnel || 'wireguard' }}
   cancel-in-progress: true
 
 jobs:
@@ -27,7 +33,8 @@ jobs:
     name: Unsigned iPhone build (${{ inputs.tunnel || 'wireguard' }})
     env:
       SKYDIVE_TUNNEL: ${{ inputs.tunnel || 'wireguard' }}
-    runs-on: xcode-27
+      PLAN_BUILD_HOST: ${{ inputs.toolchain || 'macos-26-intel' }}
+    runs-on: ${{ inputs.toolchain || 'macos-26-intel' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,6 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -version
+          xcrun swiftc --version
           command -v xcodegen || brew install xcodegen
           command -v rg || brew install ripgrep
           if ! command -v rustup >/dev/null; then
@@ -75,6 +83,9 @@ jobs:
           else
             unzip -Z1 "$ipa" "$app/PlugIns/GlideTunnel.appex/GlideTunnel"
             output=Skydive-unsigned.ipa
+          fi
+          if [[ "$PLAN_BUILD_HOST" == macos-26-intel ]]; then
+            output="${output%-unsigned.ipa}-SDK26-unsigned.ipa"
           fi
           cp "$ipa" "$output"
           echo "ipa=$output" >> "$GITHUB_OUTPUT"
