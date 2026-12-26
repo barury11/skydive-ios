@@ -23,8 +23,7 @@ struct LiveOptions {
     let phone = ProbeModel()
     let account = PlanAccount()
     private let activity = SessionActivity()
-    private let startup = SessionStartup()
-    @ObservationIgnored private var readyTimer: Task<Void,Never>?
+    let startup = SessionStartup()
     private(set) var showInterrupted = true
     var interruptedStage: String? { showInterrupted ? startup.interrupted?.rawValue : nil }
     private let voice = LiveVoice()
@@ -61,35 +60,43 @@ struct LiveOptions {
 
     func dismissInterrupted() {
         showInterrupted = false
-        startup.clear()
     }
 
-    private func finishStartup() {
-        readyTimer?.cancel()
-        readyTimer = nil
-        startup.clear()
+    // Permission dialogs can leave the scene inactive for a few frames.
+    // Don't start audio or screen capture until the foreground transition ends.
+    private func waitForForeground() async throws {
+        for _ in 0..<40 where UIApplication.shared.applicationState == .inactive {
+            try await Task.sleep(for:.milliseconds(50))
+        }
+        try Task.checkCancellation()
+        guard UIApplication.shared.applicationState == .active else { throw GlideError("Wróć do aplikacji i ponów próbę.") }
     }
 
     func begin(_ settings: LiveOptions) async throws {
         guard !active, !closing, account.signedIn, !account.selected.isEmpty else { throw GlideError("Wybierz konto i model.") }
         dismissInterrupted()
-        defer { if !active { finishStartup() } }
+        defer { if !active { startup.mark(Task.isCancelled ? .cancelled : .failed) } }
         options = settings
         selected = account.selected
+        try await waitForForeground()
         if settings.voice { try await voice.authorize(language:settings.language,allowNetwork:settings.networkSpeech,startup:startup) }
-        try Task.checkCancellation()
+        try await waitForForeground()
         startup.mark(.account)
         _ = try await account.access()
         try Task.checkCancellation()
         do {
             startup.mark(.phone)
-            try await phone.restorePhone()
+            try await phone.restorePhone(startup:startup)
             try Task.checkCancellation()
             guard UIApplication.shared.applicationState == .active, phone.readyToStream,
                   let id = phone.session?.id.rawValue else { throw GlideReconnectError.unavailable }
             phoneID = String(describing:id)
+            startup.mark(.frame)
             voice.onWords = { [weak self] text,final in self?.heard(text,final:final) }
-            voice.onFailure = { [weak self] reason in self?.pause(reason) }
+            voice.onFailure = { [weak self] reason,stage in
+                self?.startup.mark(stage)
+                self?.pause(reason)
+            }
             voice.onPlayback = { [weak self] value in self?.speaking = value }
             if settings.voice { try voice.start(startup:startup) }
         } catch {
@@ -107,20 +114,21 @@ struct LiveOptions {
         paused = false
         accessError = false
         sceneSince = Date()
-        if settings.island {
+        // A sideloading tool can remove the widget while re-signing.
+        if settings.island, let plugins = Bundle.main.builtInPlugInsURL,
+           FileManager.default.fileExists(atPath:plugins.appendingPathComponent("SkydiveActivity.appex").path) {
             startup.mark(.activity)
             activity.setBackgrounded(false)
             activity.start()
+        } else if settings.island {
+            options.island = false
+            startup.mark(.missingWidget)
         }
         LiveControls.stop = { [weak self] in self?.stop() }
         LiveControls.cancel = { [weak self] in self?.cancel() }
         connectFrames()
         idle()
         startup.mark(settings.voice ? .voiceReady : .textReady)
-        readyTimer = Task { [weak self] in
-            do { try await Task.sleep(for:.seconds(8)) } catch { return }
-            self?.finishStartup()
-        }
     }
 
     private func connectFrames() {
@@ -140,12 +148,23 @@ struct LiveOptions {
         if options.voice && options.island { activity.follow(voice) }
         health = Task { [weak self] in
             var lost = 0
+            var ticks = 0
+            var receivedAudio = false
             while !Task.isCancelled {
                 do { try await Task.sleep(for:.seconds(1)) } catch { return }
                 guard let self, self.active else { return }
                 guard self.connected else {
+                    self.startup.mark(.disconnected)
                     self.stop("Utracono połączenie z telefonem. Sprawdź WireGuard.")
                     return
+                }
+                if self.sharing {
+                    ticks += 1
+                    if self.recording && !receivedAudio && self.voice.hasAudio {
+                        receivedAudio = true
+                        self.startup.mark(.receiving)
+                    }
+                    if ticks == 10 { self.startup.mark(.stable) }
                 }
                 if !self.sharing || !self.phone.backgrounded {
                     lost = 0
@@ -172,6 +191,7 @@ struct LiveOptions {
 
     func scene(background: Bool) {
         let changed = phone.backgrounded != background
+        if active && changed { startup.mark(background ? .background : .foreground) }
         phone.sceneChanged(isBackground:background,streamingAudio:recording)
         guard changed, active else { return }
         sceneSince = Date()
@@ -188,7 +208,7 @@ struct LiveOptions {
 
     func pause(_ reason: String = "Udostępnianie i mikrofon są wstrzymane.") {
         guard sharing else { return }
-        finishStartup()
+        startup.mark(.paused)
         paused = true
         invalidate()
         voice.stop()
@@ -204,18 +224,19 @@ struct LiveOptions {
         }
         do {
             if options.voice {
-                try voice.start()
+                try voice.start(startup:startup)
                 if options.island { activity.follow(voice) }
             }
             sceneSince = Date()
             paused = false
+            startup.mark(.resumed)
             idle()
         } catch { message = error.localizedDescription }
     }
 
     func stop(_ reason: String = "Sesja zakończona.") {
         guard active else { return }
-        finishStartup()
+        startup.mark(.stopping)
         active = false
         paused = false
         closing = true
@@ -231,6 +252,7 @@ struct LiveOptions {
         message = reason
         Task { @MainActor in
             if !phone.closing { await phone.stop() }
+            startup.mark(.ended)
             closing = false
         }
     }
@@ -276,6 +298,7 @@ struct LiveOptions {
     func submit(_ raw: String, waitForSwitch: Bool) {
         let goal = raw.trimmingCharacters(in:.whitespacesAndNewlines)
         guard sharing, !goal.isEmpty else { return }
+        startup.mark(.command)
         if partial { voice.discardPendingWords() }
         invalidate()
         guard goal.count <= 800 else { message = "Skróć polecenie do 800 znaków."; return }
@@ -372,7 +395,10 @@ struct LiveOptions {
         if let note = SessionNote(problem ? .help : .reply,text) {
             _ = activity.requestReply(note.islandPreview(hidden:options.hidden),hidden:options.hidden)
         }
-        if speak && options.spoken && options.voice { voice.speak(text) }
+        if speak && options.spoken && options.voice {
+            startup.mark(.playback)
+            voice.speak(text)
+        }
         clearNote = Task { [weak self] in
             do { try await Task.sleep(for:.seconds(7)) } catch { return }
             if self?.sharing == true { self?.showListeningState() }
@@ -454,9 +480,11 @@ struct LiveOptions {
             requests += 1
             if data != nil { images += 1 }
             sent += 1
+            startup.mark(.model)
             let result = try await PlanService.request(access:access,model:selected,
                 instructions:LivePrompt.rules(control:canAct,image:outside,watching:watching),text:text,jpeg:data)
             try check(token)
+            startup.mark(.reply)
             responseMS = Int((ProcessInfo.processInfo.systemUptime-start)*1000)
             let step = try PlanStep.decodeReply(result)
             if watching, step.action == "wait" {

@@ -124,7 +124,10 @@ struct GlideHome: View {
         else if !account.signedIn { login() }
         else if account.selected.isEmpty { perform { try await account.listModels() } }
         else if !ready { setup = true }
-        else { confirm = true }
+        else {
+            live.startup.begin(.prompt)
+            confirm = true
+        }
     }
     private func shortcut() {
         guard phase == .active, !busy, !settings, !setup, !history, !live.active, page == nil,
@@ -142,10 +145,11 @@ struct GlideHome: View {
             }) { page in ApprovalBrowser(url:page.url).ignoresSafeArea() }
             .alert("Rozpocząć sesję?",isPresented:$confirm) {
                 Button("Rozpocznij") {
+                    live.startup.mark(.confirmed)
                     preparing = true
                     perform { try await live.begin(options) }
                 }
-                Button("Anuluj",role:.cancel) {}
+                Button("Anuluj",role:.cancel) { live.startup.mark(.cancelled) }
             } message: { Text(consent) }
             .onAppear { if !account.ready { load() } }
             .onChange(of:account.browserURL) { _,url in page = url.map { ApprovalPage(url:$0) } }
@@ -162,7 +166,20 @@ struct GlideHome: View {
             }
             .onChange(of:SkydiveLaunch.shared.pending) { _,_ in shortcut() }
             .onChange(of:busy) { _,value in if !value { shortcut() } }
-            .onChange(of:live.active) { _,value in if !value { goal = ""; typing = false } }
+            .onChange(of:live.active) { _,value in
+                if value { live.startup.mark(.viewReady) }
+                else { goal = ""; typing = false }
+            }
+            .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)
+                .receive(on:DispatchQueue.main)) { _ in
+                if live.active || preparing { live.startup.mark(.memory) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.mediaServicesWereResetNotification)
+                .receive(on:DispatchQueue.main)) { _ in
+                guard live.recording else { return }
+                live.startup.mark(.reset)
+                live.stop("iOS zresetował dźwięk. Rozpocznij nową sesję.")
+            }
             .onReceive(NotificationCenter.default.publisher(for:UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
                 if preparing { operation?.cancel() }
                 live.stop("Telefon zablokowany. Sesja zakończona.")
@@ -203,11 +220,12 @@ struct GlideHome: View {
                             .lineLimit(5).privacySensitive().textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                         if let stage = live.interruptedStage {
                             VStack(spacing:6) {
-                                Label("Przerwano start sesji",systemImage:"exclamationmark.triangle")
+                                Label("Poprzednia sesja została przerwana",systemImage:"exclamationmark.triangle")
                                     .font(.subheadline.bold()).foregroundStyle(.orange)
                                 Text("Ostatni etap · \(stage)").font(.subheadline).textSelection(.enabled)
-                                Text("W ustawieniach możesz osobno wyłączyć mikrofon i Live Activity.")
+                                Text("Dziennik jest w ustawieniach. Zapisz go przed kolejną próbą.")
                                     .font(.footnote).foregroundStyle(.secondary)
+                                ShareLink(item:live.startup.report) { Label("Udostępnij dziennik",systemImage:"square.and.arrow.up") }
                                 Button("Ukryj") { live.dismissInterrupted() }.font(.footnote)
                             }.padding(12).background(.white,in:RoundedRectangle(cornerRadius:16))
                         }
@@ -294,6 +312,14 @@ struct GlideHome: View {
     private var preferences: some View {
         NavigationStack {
             Form {
+                Section {
+                    NavigationLink("Dziennik sesji") { SessionReport(log:live.startup) }
+                    NavigationLink("Test głosu bez obrazu") {
+                        SpeechCheck(log:live.startup,language:language,network:network)
+                    }
+                } header: { Text("Diagnostyka") } footer: {
+                    Text("Build \(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "?") · Dziennik pozostaje na telefonie do kolejnej próby lub usunięcia.")
+                }
                 Section("Konto") {
                     if let label = account.label {
                         Text(verbatim:label).privacySensitive()
@@ -358,6 +384,7 @@ struct GlideHome: View {
     private var conversation: some View {
         NavigationStack {
             List {
+                NavigationLink("Dziennik sesji") { SessionReport(log:live.startup) }
                 Section("Ostatnia sesja") {
                     LabeledContent("Zapytania",value:String(live.requests))
                     LabeledContent("Klatki sprawdzone lokalnie",value:String(live.observedFrames))

@@ -48,7 +48,7 @@ struct DemoFrame {
     var readyToStream = false
     var inputReady = false
     var hasSession:Bool { session != nil }
-    func restorePhone() async throws {}
+    func restorePhone(startup: SessionStartup? = nil) async throws {}
     func stop() async {}
     func sceneChanged(isBackground:Bool,streamingAudio:Bool) {}
 }
@@ -81,11 +81,32 @@ import Foundation
         defer { try? FileManager.default.removeItem(at:directory) }
         let startup = SessionStartup(directory:directory)
         precondition(startup.interrupted == nil)
+        startup.begin(.confirmed)
         startup.mark(.speech)
         startup.mark(.audio)
         precondition(SessionStartup(directory:directory).interrupted == .audio)
+        startup.mark(.stable)
+        startup.mark(.paused)
+        let cold = SessionStartup(directory:directory)
+        precondition(cold.interrupted == .paused && cold.report.contains("mikrofonu"))
+        startup.mark(.ended)
+        let finished = SessionStartup(directory:directory)
+        precondition(finished.interrupted == nil && finished.report.contains("pauza"))
+        startup.begin(.test)
+        precondition(!startup.report.contains("pauza"))
+        for _ in 0..<20 { startup.mark(.audio); startup.mark(.speech) }
+        startup.mark(.testFailed)
+        let failed = SessionStartup(directory:directory)
+        precondition(failed.interrupted == nil && failed.report.split(separator:"\n").count == 33)
+        precondition(failed.report.contains("nieudany"))
         startup.clear()
         precondition(SessionStartup(directory:directory).interrupted == nil)
+        precondition(!SessionStartup(directory:directory).report.contains("nieudany"))
+        let invalid = directory.appendingPathComponent("not-a-directory")
+        try Data().write(to:invalid)
+        let refused = SessionStartup(directory:invalid)
+        refused.begin(.audio)
+        precondition(refused.writeFailed && refused.report.contains("mikrofonu"))
         print("Speech permission queue and interrupted start checks passed")
     }
 }
@@ -93,7 +114,7 @@ SWIFT
 xcrun swiftc -swift-version 6 -strict-concurrency=complete -enable-actor-data-race-checks \
   -parse-as-library SessionStartup.swift "$tmp/startup.swift" -o "$tmp/startup"
 "$tmp/startup"
-xcrun clang -fobjc-arc -fblocks -framework Foundation -framework AVFAudio -I. \
+xcrun clang -fobjc-arc -fblocks -framework Foundation -framework AVFAudio -framework Speech -I. \
   PlanMicrophone.m ../../Scripts/test-microphone.m -o "$tmp/microphone"
 "$tmp/microphone"
 sed -E '/^import (DeviceHubClient|DeviceHubCore|DeviceHubMedia|CellUseRuntime)$/d' LiveSession.swift > "$tmp/LiveSession.swift"
@@ -103,5 +124,5 @@ xcrun swiftc "${args[@]}" -I "$tmp" -typecheck -module-name PhoneLive \
   AppLink.swift GlideCommands.swift GlideAccount.swift BrowserLogin.swift \
   AudioHealth.swift ReplyPipeline.swift MicrophoneCheck.swift PlanAccount.swift \
   PlanIdentity.swift PlanAgent.swift SkydiveGlass.swift SkydiveBloom.swift \
-  StartSkydiveIntent.swift GlideHome.swift
+  StartSkydiveIntent.swift SessionReport.swift GlideHome.swift
 echo "Plan session and widget type checks passed"

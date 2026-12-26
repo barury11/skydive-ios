@@ -14,7 +14,7 @@ enum GlideReconnectError: Error {
     }
 
     // Called only following an explicit Start. Never start pairing here.
-    func restorePhone() async throws {
+    func restorePhone(startup: SessionStartup? = nil) async throws {
         try Task.checkCancellation()
         if readyToStream { return }
         guard agentRun?.active != true, !pairing else { throw GlideReconnectError.busy }
@@ -27,9 +27,11 @@ enum GlideReconnectError: Error {
         // Stop already closed the transport. Keep the idle paired client.
         if hasSession || connecting || discoveryActive { await stop() }
         try Task.checkCancellation()
+        startup?.mark(.tunnel)
         do { try await localConnection.connect(displayName:"Skydive") }
         catch { try Task.checkCancellation(); throw GlideReconnectError.tunnel }
         try Task.checkCancellation()
+        startup?.mark(.discovery)
         await prepare()
         try Task.checkCancellation()
         guard initialized else { throw GlideReconnectError.network }
@@ -50,6 +52,7 @@ enum GlideReconnectError: Error {
             throw GlideReconnectError.choose
         }
         do {
+            startup?.mark(.capture)
             try await waitForPhone(selected)
         } catch {
             if !closing && (hasSession || connecting) { await stop() }

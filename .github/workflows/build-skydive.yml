@@ -3,12 +3,6 @@ name: Build Skydive IPA
 on:
   workflow_dispatch:
     inputs:
-      toolchain:
-        description: Build host (Intel is a fallback when the Xcode 27 pool is full)
-        type: choice
-        options: [xcode-27, macos-26-intel]
-        default: xcode-27
-        required: false
       tunnel:
         description: VPN provider (use WireGuard for free Apple ID signing)
         type: choice
@@ -25,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: skydive-ipa-${{ inputs.toolchain || 'macos-26-intel' }}-${{ github.ref }}-${{ inputs.tunnel || 'wireguard' }}
+  group: skydive-ipa-${{ github.ref }}-${{ inputs.tunnel || 'wireguard' }}
   cancel-in-progress: true
 
 jobs:
@@ -33,8 +27,7 @@ jobs:
     name: Unsigned iPhone build (${{ inputs.tunnel || 'wireguard' }})
     env:
       SKYDIVE_TUNNEL: ${{ inputs.tunnel || 'wireguard' }}
-      PLAN_BUILD_HOST: ${{ inputs.toolchain || 'macos-26-intel' }}
-    runs-on: ${{ inputs.toolchain || 'macos-26-intel' }}
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,27 +38,11 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -version
-          xcrun swiftc --version
-          if [[ "$PLAN_BUILD_HOST" == macos-26-intel ]]; then
-            # The Intel bottle may be unavailable. Avoid building the tools from source.
-            cd "$RUNNER_TEMP"
-            curl --proto '=https' --retry 3 -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.artifactbundle.zip -o xcodegen.zip
-            echo "ff0f326038509375ba0406181d6c3c395250c0a451e0a4cf4e7f918a6ee27529  xcodegen.zip" | shasum -a 256 -c -
-            unzip -q xcodegen.zip -d xcodegen-tools
-            generator="$(find "$RUNNER_TEMP/xcodegen-tools" -type f -path '*/bin/xcodegen' -print | sed -n '1p')"
-            test -n "$generator"
-            chmod +x "$generator"
-            "$generator" version
-            dirname "$generator" >> "$GITHUB_PATH"
-            curl --proto '=https' --retry 3 -fsSL https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-apple-darwin.tar.gz -o rg.tgz
-            echo "aa9183b0e0bfac03c5818895ad18b75001c402d230063898abfe5a58cd413caa  rg.tgz" | shasum -a 256 -c -
-            tar xzf rg.tgz
-            "$RUNNER_TEMP/ripgrep-16.0.0-x86_64-apple-darwin/rg" --version
-            echo "$RUNNER_TEMP/ripgrep-16.0.0-x86_64-apple-darwin" >> "$GITHUB_PATH"
-          else
-            command -v xcodegen || brew install xcodegen
-            command -v rg || brew install ripgrep
-          fi
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "Selected iOS SDK $sdk"
+          [[ "$sdk" == 27.* ]] || { echo "::error::This IPA needs the iOS 27 SDK"; exit 1; }
+          command -v xcodegen || brew install xcodegen
+          command -v rg || brew install ripgrep
           if ! command -v rustup >/dev/null; then
             curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
             sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --no-modify-path
@@ -91,19 +68,25 @@ jobs:
           app=Payload/CellUseDemo.app
           unzip -Z1 "$ipa" "$app/CellUseDemo"
           unzip -Z1 "$ipa" "$app/PlugIns/SkydiveActivity.appex/SkydiveActivity"
+          for component in "$app" "$app/PlugIns/SkydiveActivity.appex"; do
+            unzip -p "$ipa" "$component/Info.plist" > "$RUNNER_TEMP/component.plist"
+            sdk=$(plutil -extract DTSDKName raw "$RUNNER_TEMP/component.plist")
+            version=$(plutil -extract CFBundleVersion raw "$RUNNER_TEMP/component.plist")
+            minimum=$(plutil -extract MinimumOSVersion raw "$RUNNER_TEMP/component.plist")
+            echo "Checked $component · build $version · $sdk · minimum $minimum"
+            [[ "$sdk" == iphoneos27.* && "$minimum" == 27.* ]]
+            if [[ "$component" == "$app" ]]; then build="$version"; else [[ "$build" == "$version" ]]; fi
+          done
           if [[ "$SKYDIVE_TUNNEL" == wireguard ]]; then
             unzip -Z1 "$ipa" > "$RUNNER_TEMP/ipa-files.txt"
             if grep -E '\.appex/' "$RUNNER_TEMP/ipa-files.txt" | grep -v "^$app/PlugIns/SkydiveActivity[.]appex/"; then
               echo "::error::Unexpected extension in WireGuard IPA"
               exit 1
             fi
-            output=Skydive-PlanLive-WireGuard-unsigned.ipa
+            output=Skydive-PlanLive-$build-WireGuard-unsigned.ipa
           else
             unzip -Z1 "$ipa" "$app/PlugIns/GlideTunnel.appex/GlideTunnel"
             output=Skydive-unsigned.ipa
-          fi
-          if [[ "$PLAN_BUILD_HOST" == macos-26-intel ]]; then
-            output="${output%-unsigned.ipa}-SDK26-unsigned.ipa"
           fi
           cp "$ipa" "$output"
           echo "ipa=$output" >> "$GITHUB_OUTPUT"

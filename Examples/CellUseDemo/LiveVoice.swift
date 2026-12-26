@@ -11,19 +11,25 @@ private final class SpeechFeed: @unchecked Sendable {
     private var levels: UInt64 = 0
     private var lastBuffer: TimeInterval = 0
     private var lastVoice: TimeInterval = 0
+    private var rejected = false
+    private var rate: Double = 0
+    private var channels: AVAudioChannelCount = 0
     func attach(_ next: SFSpeechAudioBufferRecognitionRequest?) {
         lock.lock()
         let old = request
         request = next
+        rate = 0
+        channels = 0
+        rejected = false
         levels = 0
         lastVoice = 0
         lock.unlock()
         old?.endAudio()
     }
-    var reading: (level: UInt64, buffer: TimeInterval, voice: TimeInterval) {
+    var reading: (level: UInt64, buffer: TimeInterval, voice: TimeInterval, rejected: Bool) {
         lock.lock()
         defer { lock.unlock() }
-        return (levels,lastBuffer,lastVoice)
+        return (levels,lastBuffer,lastVoice,rejected)
     }
     func tap() -> AVAudioNodeTapBlock {
         { @Sendable [weak self] buffer, _ in
@@ -36,10 +42,19 @@ private final class SpeechFeed: @unchecked Sendable {
             self.lock.lock()
             defer { self.lock.unlock() }
             self.lastBuffer = time
-            guard let input = self.request else { return }
+            guard let input = self.request, !self.rejected else { return }
+            let format = buffer.format
+            if self.channels == 0 {
+                self.rate = format.sampleRate
+                self.channels = format.channelCount
+            }
+            guard self.rate == format.sampleRate, self.channels == format.channelCount,
+                  self.rate > 0, self.rate.isFinite, PlanFeedAudio(input,buffer) else {
+                self.rejected = true
+                return
+            }
             if rms > 0.012 { self.lastVoice = time }
             self.levels = (self.levels << 4) | value
-            input.append(buffer)
         }
     }
 }
@@ -58,10 +73,11 @@ private final class SpeechFeed: @unchecked Sendable {
     private var failures = 0
     private var started = 0.0
     var onWords: ((String,Bool) -> Void)?
-    var onFailure: ((String) -> Void)?
+    var onFailure: ((String, SessionStartup.Stage) -> Void)?
     var onPlayback: ((Bool) -> Void)?
     var waveformSnapshot: UInt64 { feed.reading.level }
     var listening: Bool { engine != nil }
+    var hasAudio: Bool { engine != nil && feed.reading.buffer >= started }
     var usesLocalSpeech: Bool { local }
 
     func authorize(language: String, allowNetwork: Bool, startup: SessionStartup) async throws {
@@ -96,7 +112,7 @@ private final class SpeechFeed: @unchecked Sendable {
 
     func start(startup: SessionStartup? = nil) throws {
         startup?.mark(.audio)
-        guard engine == nil, recognizer != nil else { throw GlideError("Mikrofon nie jest gotowy.") }
+        guard engine == nil, recognizer?.isAvailable == true else { throw GlideError("Mikrofon lub dyktowanie nie jest gotowe.") }
         guard !AVAudioApplication.shared.isInputMuted else { throw GlideError("Włącz mikrofon w centrum sterowania.") }
         let audio = AVAudioSession.sharedInstance()
         try audio.setCategory(.playAndRecord,mode:.default,options:[.defaultToSpeaker,.allowBluetoothHFP,.mixWithOthers])
@@ -110,15 +126,18 @@ private final class SpeechFeed: @unchecked Sendable {
         engine = next
         startup?.mark(.dictation)
         failures = 0
-        listen()
+        guard listen() else {
+            stop()
+            throw GlideError("iOS nie uruchomił dyktowania. Sprawdź język lub użyj trybu tekstowego.")
+        }
         let origin = ProcessInfo.processInfo.systemUptime
         watchdog = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for:.seconds(1)) } catch { return }
                 guard let self, let engine = self.engine else { return }
-                if !engine.isRunning || AVAudioApplication.shared.isInputMuted ||
+                if self.feed.reading.rejected || !engine.isRunning || AVAudioApplication.shared.isInputMuted ||
                     ProcessInfo.processInfo.systemUptime - max(origin,self.feed.reading.buffer) > 3 {
-                    self.onFailure?("Przerwano dźwięk. Sprawdź mikrofon i wznów sesję.")
+                    self.onFailure?("Przerwano dźwięk. Sprawdź mikrofon i wznów sesję.",.audioFailed)
                     return
                 }
             }
@@ -135,8 +154,8 @@ private final class SpeechFeed: @unchecked Sendable {
         partial = ""
     }
 
-    private func listen() {
-        guard engine != nil, let recognizer else { return }
+    @discardableResult private func listen() -> Bool {
+        guard engine != nil, let recognizer else { return false }
         resetRecognition()
         let id = revision
         let request = SFSpeechAudioBufferRecognitionRequest()
@@ -144,18 +163,24 @@ private final class SpeechFeed: @unchecked Sendable {
         request.shouldReportPartialResults = true
         request.taskHint = .dictation
         request.contextualStrings = language == "pl-PL" ? ["Ekran główny","przewiń","anuluj","Spotify","Zegar"] : ["Home screen","Spotify"]
-        feed.attach(request)
         started = ProcessInfo.processInfo.systemUptime
-        task = recognizer.recognitionTask(with:request,resultHandler:Self.handler { [weak self] text,final,error in
+        task = PlanRecognize(recognizer,request,Self.handler { [weak self] text,final,error in
             guard let self, self.revision == id else { return }
             self.receive(text,final:final,error:error)
         })
+        guard task != nil else {
+            onFailure?("Nie udało się rozpocząć dyktowania.",.speechFailed)
+            return false
+        }
+        // A running audio tap must not append while Speech is setting up its request.
+        feed.attach(request)
         // Recreate a quiet recognition request before recognizer duration limits.
         renewal = Task { [weak self] in
             do { try await Task.sleep(for:.seconds(48)) } catch { return }
             guard let self, self.revision == id, self.partial.isEmpty else { return }
             self.listen()
         }
+        return true
     }
 
     nonisolated private static func handler(_ handle: @escaping @MainActor @Sendable (String,Bool,Bool) -> Void)
@@ -170,12 +195,12 @@ private final class SpeechFeed: @unchecked Sendable {
 
     private func receive(_ raw: String, final: Bool, error: Bool) {
         let text = raw.trimmingCharacters(in:.whitespacesAndNewlines)
-        if error {
+        if error || (final && text.isEmpty && partial.isEmpty) {
             let early = ProcessInfo.processInfo.systemUptime - started < 3
             failures = early ? failures + 1 : 0
             resetRecognition()
             guard failures < 3 else {
-                onFailure?("Rozpoznawanie mowy nie działa. Sprawdź język i dyktowanie iOS.")
+                onFailure?("Rozpoznawanie mowy nie działa. Sprawdź język i dyktowanie iOS.",.speechFailed)
                 return
             }
             renewal = Task { [weak self] in

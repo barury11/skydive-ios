@@ -1,6 +1,6 @@
 # Skydive · sesje z planu ChatGPT na iPhonie
 
-**Gałąź codex/iphone-live · iOS 27 · build 79**
+**Gałąź codex/iphone-live · iOS 27 · build 80**
 
 ![Skydive](Docs/Brand/skydive.webp)
 
@@ -12,7 +12,7 @@ Ta gałąź zachowuje lokalną obsługę iPhone’a, WireGuard i Live Activity. 
 
 GitHub Actions packages an unsigned WireGuard IPA with the Live Activity extension. The default local build uses Xcode 27. Install XcodeGen, Git, Python 3, ripgrep and Rust via rustup.
 
-For the branch push workflow, the alternate build host is `macos-26-intel` with Xcode 26.6 / Swift 6.3. The workflow labels its IPA with `SDK26`. The app and widget still target iOS 27. Xcode 26 reports a deployment target warning. This is an experimental compatibility build. [The build helper](Scripts/plan-sdk26.py) adapts the SwiftPM manifest and adds explicit error types in the pinned DeviceHub build copy. The script restores the files on exit. The separate [type check](Scripts/test-plan-ios.sh) uses a phone test double. The IPA build always compiles the actual DeviceHub Rust bridge and Swift transport.
+The IPA workflow requires Xcode 27 and checks the SDK, deployment target and bundle versions inside the packaged app and widget. A separate [smoke test](Scripts/test-plan-ios.sh) still runs on an Intel Mac with a phone test double. It never packages an IPA. The device build uses the actual DeviceHub transport. To inspect an interrupted session, open **Ustawienia → Dziennik sesji** before the next attempt.
 
 ```sh
 git clone --branch codex/iphone-live https://github.com/barury11/skydive-ios.git
