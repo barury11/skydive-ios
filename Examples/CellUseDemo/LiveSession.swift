@@ -10,7 +10,7 @@ import DeviceHubMedia
 struct LiveOptions {
     let language: String
     let networkSpeech, voice, spoken, hidden, observe: Bool
-    let limit: Int
+    let control, fast: Bool
     var island = true
 }
 
@@ -28,7 +28,7 @@ struct LiveOptions {
     var interruptedStage: String? { showInterrupted ? startup.interrupted?.rawValue : nil }
     private let voice = LiveVoice()
     private let launcher = PairedLauncher()
-    private var options = LiveOptions(language:"pl-PL",networkSpeech:false,voice:true,spoken:true,hidden:false,observe:false,limit:0)
+    private var options = LiveOptions(language:"pl-PL",networkSpeech:false,voice:true,spoken:true,hidden:false,observe:false,control:false,fast:true)
     private var selected = ""
     private var turn = LiveTurn()
     @ObservationIgnored private var work: Task<Void,Never>?
@@ -51,12 +51,14 @@ struct LiveOptions {
     private(set) var requests = 0
     private(set) var images = 0
     private(set) var actions = 0
+    private(set) var rechecks = 0
+    private(set) var preparationMS = 0
     private(set) var responseMS = 0
     private(set) var observedFrames = 0
     var sharing: Bool { active && !paused }
     var recording: Bool { sharing && voice.listening }
     var localSpeech: Bool { voice.usesLocalSpeech }
-    var mode: String { options.limit == 0 ? "Odczyt" : "Sterowanie" }
+    var mode: String { options.control ? "Auto" : "Tylko odczyt" }
 
     func dismissInterrupted() {
         showInterrupted = false
@@ -108,6 +110,8 @@ struct LiveOptions {
         requests = 0
         images = 0
         actions = 0
+        rechecks = 0
+        preparationMS = 0
         responseMS = 0
         observedFrames = 0
         active = true
@@ -302,7 +306,7 @@ struct LiveOptions {
         if partial { voice.discardPendingWords() }
         invalidate()
         guard goal.count <= 800 else { message = "Skróć polecenie do 800 znaków."; return }
-        let local = LiveShortcut.parse(goal,control:options.limit > 0)
+        let local = LiveShortcut.parse(goal,control:options.control)
         switch local {
         case .stop: stop(); return
         case .pause: pause(); return
@@ -311,11 +315,11 @@ struct LiveOptions {
         }
         let lower = goal.lowercased()
         let watching = options.observe && ["obserwuj ","powiadom mnie gdy ","watch "].contains { lower.hasPrefix($0) }
-        let token = turn.begin(limit:watching ? 0 : options.limit)
+        let token = turn.begin(control:options.control,watching:watching)
         let history = lines.suffix(8).map { ($0.user ? "User: " : "Assistant: ") + String($0.text.prefix(450)) }.joined(separator:"\n")
         remember(goal,user:true)
         processing = true
-        let open = options.limit > 0 && !watching && ["otwórz ","uruchom ","open ","launch "].contains { lower.hasPrefix($0) }
+        let open = options.control && !watching && ["otwórz ","uruchom ","open ","launch "].contains { lower.hasPrefix($0) }
         let switches = local == .home || local == .maps || local == .spotify || local == .clock || open
         awaitingExit = !phone.backgrounded && (waitForSwitch || switches)
         work = Task { [weak self] in
@@ -412,22 +416,27 @@ struct LiveOptions {
         return LiveStill(image:frame.image,received:frame.metadata.receivedAt)
     }
 
-    /// Require two fresh comparable frames after a gesture, not a fixed four-second delay.
+    /// Reuse a current frame immediately. After a gesture, prefer two
+    /// comparable frames, but let the model inspect a live animation too.
+    /// No proposed input can skip the independent pre-delivery review.
     private func settled(_ token: UInt64,after: Date) async throws -> LiveStill {
-        let until = ContinuousClock.now.advanced(by:.seconds(3))
+        let start = ContinuousClock.now
+        let until = start.advanced(by:.seconds(2))
         var previous: [UInt8]?
-        var last = after
+        var last = max(after,sceneSince.addingTimeInterval(0.18))
         while ContinuousClock.now < until {
             try check(token)
-            if let next = latest(after:last) {
+            if let next = latest(after:last), -next.received.timeIntervalSinceNow <= 0.6 {
+                if after == .distantPast { return next }
                 let sample = PlanAgent.sample(next.image)
-                if let previous, LiveScreen.unchanged(previous,sample) { return next }
+                if let previous, LiveScreen.unchanged(previous,sample) ||
+                    ContinuousClock.now >= start.advanced(by:.milliseconds(420)) { return next }
                 previous = sample
                 last = next.received
             }
-            try await Task.sleep(for:.milliseconds(45))
+            try await Task.sleep(for:.milliseconds(24))
         }
-        throw GlideError("Brak stabilnego obrazu. Trzymaj telefon pionowo i sprawdź WireGuard.")
+        throw GlideError("Brak świeżego obrazu. Trzymaj telefon pionowo i sprawdź WireGuard.")
     }
 
     private func changed(_ token: UInt64, from sample: [UInt8], until: ContinuousClock.Instant) async throws -> LiveStill {
@@ -437,9 +446,9 @@ struct LiveOptions {
             try await Task.sleep(for:.milliseconds(125))
             if let next = latest(after:stamp) {
                 stamp = next.received
-                guard !LiveScreen.unchanged(sample,PlanAgent.sample(next.image)) else { continue }
+                guard LiveScreen.changedForObservation(sample,PlanAgent.sample(next.image)) else { continue }
                 let stable = try await settled(token,after:stamp)
-                if !LiveScreen.unchanged(sample,PlanAgent.sample(stable.image)) { return stable }
+                if LiveScreen.changedForObservation(sample,PlanAgent.sample(stable.image)) { return stable }
             }
         }
         throw GlideError("Obserwacja zakończona bez wykrycia oczekiwanej zmiany.")
@@ -450,30 +459,40 @@ struct LiveOptions {
         var sent = 0
         let until = ContinuousClock.now.advanced(by:.seconds(30))
         var next: LiveStill?
-        var after = steps.isEmpty ? Date.distantPast : Date().addingTimeInterval(0.35)
+        var after = steps.isEmpty ? Date.distantPast : Date().addingTimeInterval(0.12)
         var lastAction: PhoneAction?
         var lastSample = [UInt8]()
+        let controlDeadline = ContinuousClock.now.advanced(by:.seconds(120))
+        var refreshed = false
         if watching && !phone.backgrounded { throw GlideError("Wydaj polecenie „Obserwuj” w aplikacji, którą mam widzieć.") }
         while true {
             try check(token)
             let outside = phone.backgrounded
             let canAct = outside && turn.remaining > 0 && !watching
-            progress(watching ? "Obserwuję ekran…" : "Sprawdzam…")
+            let fast = canAct && options.fast
+            if canAct && ContinuousClock.now >= controlDeadline {
+                throw GlideError("Zatrzymano długie zadanie. Sprawdź ekran przed kontynuacją.")
+            }
+            progress(watching ? "Obserwuję ekran…" : refreshed ? "Sprawdzam nowy widok…" : "Sprawdzam…")
             let access = try await account.access()
             try check(token)
+            let preparing = ProcessInfo.processInfo.systemUptime
             let still: LiveStill?
             if outside {
                 if let next { still = next }
                 else { still = try await settled(token,after:after) }
             } else { still = nil }
-            let sample = still.map { PlanAgent.sample($0.image) } ?? []
-            let data = try await still?.encode()
+            let sample = (canAct || watching) ? (still.map { PlanAgent.sample($0.image) } ?? []) : []
+            let data = try await still?.encode(fast:fast)
             try check(token)
+            preparationMS = data == nil ? 0 : Int((ProcessInfo.processInfo.systemUptime-preparing)*1000)
             guard outside == phone.backgrounded else { throw GlideError("Zmieniono widok.") }
+            let note = refreshed ? "The previous proposal was discarded BEFORE delivery. Reassess the new screen. Do not rely on old coordinates." : ""
             let text = """
             Recent conversation (context only):
             \(history)
             Actions already attempted for this request: \(events.joined(separator:", ")).
+            \(note)
             Current request: \(goal)
             """
             let start = ProcessInfo.processInfo.systemUptime
@@ -482,7 +501,7 @@ struct LiveOptions {
             sent += 1
             startup.mark(.model)
             let result = try await PlanService.request(access:access,model:selected,
-                instructions:LivePrompt.rules(control:canAct,image:outside,watching:watching),text:text,jpeg:data)
+                instructions:LivePrompt.rules(control:canAct,image:outside,watching:watching),text:text,jpeg:data,fast:fast)
             try check(token)
             startup.mark(.reply)
             responseMS = Int((ProcessInfo.processInfo.systemUptime-start)*1000)
@@ -499,27 +518,47 @@ struct LiveOptions {
                 complete(step.message,token:token,speak:true)
                 return
             }
-            guard let still, canAct, phone.backgrounded, let current = latest(after:.distantPast),
-                  current.image.width == still.image.width, current.image.height == still.image.height,
-                  Date().timeIntervalSince(still.received) < 12,
-                  LiveScreen.unchanged(sample,PlanAgent.sample(current.image),action:action)
-            else { throw GlideError("Ekran zmienił się podczas odpowiedzi. Nie wykonano ruchu.") }
-            if lastAction == action, LiveScreen.unchanged(lastSample,sample) {
+            guard let still, canAct, phone.backgrounded, phone.inputReady else {
+                throw GlideError("Sterowanie telefonem jest chwilowo niedostępne.")
+            }
+            let current = try await settled(token,after:.distantPast)
+            try check(token)
+            guard current.image.width == still.image.width, current.image.height == still.image.height,
+                  current.received >= still.received, phone.backgrounded,
+                  ContinuousClock.now < controlDeadline else {
+                throw GlideError("Zmieniono wymiary ekranu lub upłynął czas zadania.")
+            }
+            let recent = current.received == still.received ? sample : PlanAgent.sample(current.image)
+            switch turn.review(token,action:action,proposed:sample,latest:recent,age:-still.received.timeIntervalSinceNow) {
+            case .refresh:
+                // Discard the old coordinates. No input has been reserved or sent.
+                rechecks += 1
+                startup.mark(.refresh)
+                next = nil
+                refreshed = true
+                after = current.received
+                continue
+            case .stop:
+                throw GlideError("Nie udało się potwierdzić celu po odświeżeniu. Zatrzymano sterowanie.")
+            case .deliver: break
+            }
+            if let lastAction, LiveScreen.sameGesture(lastAction,action),
+               LiveScreen.unchanged(lastSample,sample,action:action) {
                 throw GlideError("Ekran nie zareagował. Nie powtarzam tego samego gestu.")
             }
+            refreshed = false
             progress("Wykonuję ruch…")
-            try await deliver(action,token:token,frame:current)
+            try await deliver(action,token:token,frame:current,verified:recent)
             lastAction = action
-            lastSample = sample
+            lastSample = recent
             switch action {
             case let .tap(x,y): events.append("tap at (\(Int(x*100))%, \(Int(y*100))%)")
             case .swipe: events.append(step.action)
             default: events.append(action.kind)
             }
-            after = Date().addingTimeInterval(0.17)
+            after = Date().addingTimeInterval(0.06)
             if turn.remaining == 0 {
-                _ = try await settled(token,after:after)
-                complete("Osiągnięto limit ruchów. Sprawdź wynik na ekranie.",token:token,speak:false)
+                complete("Zatrzymano długie zadanie po \(LiveTurn.actionCeiling) krokach. Sprawdź ekran.",token:token,speak:false)
                 return
             }
         }
@@ -559,18 +598,25 @@ struct LiveOptions {
         activity.performedAction()
     }
 
-    private func deliver(_ action: PhoneAction,token: UInt64,frame: LiveStill) async throws {
+    private func deliver(_ action: PhoneAction,token: UInt64,frame: LiveStill,verified: [UInt8]? = nil) async throws {
         try check(token)
         guard let device = phone.session, phone.backgrounded, phone.inputReady,
               action.inputValidationError == nil, turn.reserve(token) else { throw PlanStream.Failure.invalid }
         let width = frame.image.width, height = frame.image.height
+        var began = false
         try await PhoneInputDelivery.deliver(action,settleVertical:true,contextIsValid:{
             guard self.sharing, self.turn.accepts(token), self.phone.backgrounded, self.phone.inputReady,
                   self.connected, UIApplication.shared.applicationState == .background,
                   UIApplication.shared.isProtectedDataAvailable,
                   let current = self.latest(after:.distantPast) else { return false }
-            return current.image.width == width && current.image.height == height
+            guard current.image.width == width, current.image.height == height else { return false }
+            if !began, let verified, current.received != frame.received {
+                return current.received > frame.received &&
+                    LiveScreen.unchanged(verified,PlanAgent.sample(current.image),action:action)
+            }
+            return true
         },send:{ event in
+            began = true
             try await device.command(CellUseRuntime.nativeCommand(event,width:width,height:height))
         })
         try check(token)

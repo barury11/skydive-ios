@@ -8,9 +8,9 @@ import CellUse
 struct LiveStill: @unchecked Sendable {
     let image: CGImage
     let received: Date
-    func encode() async throws -> Data {
+    func encode(fast: Bool = false) async throws -> Data {
         try Task.checkCancellation()
-        let ratio = min(1.0,1440.0 / Double(max(image.width,image.height)))
+        let ratio = min(1.0,(fast ? 1152.0 : 1440.0) / Double(max(image.width,image.height)))
         let width = Int((Double(image.width)*ratio).rounded())
         let height = Int((Double(image.height)*ratio).rounded())
         let out = NSMutableData()
@@ -22,7 +22,7 @@ struct LiveStill: @unchecked Sendable {
         context.interpolationQuality = .medium
         context.draw(image,in:CGRect(x:0,y:0,width:CGFloat(width),height:CGFloat(height)))
         guard let thumbnail = context.makeImage() else { throw PlanStream.Failure.invalid }
-        CGImageDestinationAddImage(dest,thumbnail,[kCGImageDestinationLossyCompressionQuality:0.80] as CFDictionary)
+        CGImageDestinationAddImage(dest,thumbnail,[kCGImageDestinationLossyCompressionQuality:fast ? 0.74 : 0.80] as CFDictionary)
         guard CGImageDestinationFinalize(dest) else { throw PlanStream.Failure.invalid }
         return out as Data
     }
@@ -49,7 +49,9 @@ enum LivePrompt {
         guard control else { return base + "\nRead only. Only finish. Answer about the current screenshot." }
         return base + """
 
-        If the user explicitly requested a safe UI action, choose ONE step. Use finish for questions.
+        For an explicit safe UI task, choose ONE necessary step per image. Decide how many steps are
+        needed. Continue until the goal is visible, then finish immediately. Never spend extra steps.
+        Use finish for questions. For actions keep message to one or two words.
         Available actions: tap (add x and y as fractions of the entire image from top left, on the
         center of a visible target), scroll_down, scroll_up, swipe_left, swipe_right, type (add text
         copied literally from this request, 1-32 printable ASCII into a focused draft). No Return.

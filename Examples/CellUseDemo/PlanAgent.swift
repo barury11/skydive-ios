@@ -22,12 +22,15 @@ enum PlanService {
     }
 
     static func request(access: String, model: String, instructions: String,
-                        text: String, jpeg: Data?) async throws -> String {
+                        text: String, jpeg: Data?, fast: Bool = false) async throws -> String {
         var input = [["type":"input_text","text":text]]
         if let jpeg { input.append(["type":"input_image","image_url":"data:image/jpeg;base64," + jpeg.base64EncodedString()]) }
         let message: [String:Any] = ["role":"user","content":input]
-        let payload: [String:Any] = ["model":model, "instructions":instructions, "store":false,
+        var payload: [String:Any] = ["model":model, "instructions":instructions, "store":false,
                                     "stream":true, "input":[message]]
+        if fast && PlanStream.canUseLowEffort(model) {
+            payload["reasoning"] = ["effort":"low"]
+        }
         var request = URLRequest(url:URL(string:"https://api.openai.com/v1/responses")!)
         request.httpMethod = "POST"
         request.setValue("Bearer " + access,forHTTPHeaderField:"Authorization")
@@ -76,7 +79,7 @@ actor PlanAgent: PhoneAgent {
 
     // Stop input on a scene change while the network request was pending.
     static func sample(_ image: CGImage) -> [UInt8] {
-        let w = 36, h = 72
+        let w = LiveScreen.width, h = LiveScreen.height
         guard let ctx = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w,
                                   space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue)
         else { return [] }

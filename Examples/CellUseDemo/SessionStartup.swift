@@ -36,6 +36,7 @@ enum SpeechPermission {
         case command = "przyjęto polecenie"
         case model = "wysyłanie do modelu"
         case reply = "odebrano odpowiedź"
+        case refresh = "ponowna ocena zmienionego ekranu"
         case playback = "czytanie odpowiedzi"
         case paused = "pauza"
         case resumed = "wznowienie"

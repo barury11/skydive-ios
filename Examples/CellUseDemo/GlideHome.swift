@@ -39,7 +39,9 @@ struct GlideHome: View {
     @AppStorage("plan.live.hide") private var hidden = false
     @AppStorage("plan.live.island") private var island = true
     @AppStorage("plan.live.watch") private var watch = false
-    @AppStorage("plan.live.limit") private var limit = 0
+    // Keep an explicit read-only choice when upgrading from the old picker.
+    @AppStorage("plan.live.autoControl") private var automatic = (UserDefaults.standard.object(forKey:"plan.live.limit") as? Int) != 0
+    @AppStorage("plan.live.fastControl") private var fast = true
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduced
     @FocusState private var typing: Bool
@@ -47,7 +49,7 @@ struct GlideHome: View {
     private var busy: Bool { operation != nil || live.closing || live.phone.closing }
     private var ready: Bool { paired || live.phone.phoneReady }
     private var options: LiveOptions {
-        LiveOptions(language:language,networkSpeech:network,voice:microphone,spoken:speak,hidden:hidden,observe:watch,limit:limit,island:island)
+        LiveOptions(language:language,networkSpeech:network,voice:microphone,spoken:speak,hidden:hidden,observe:watch,control:automatic,fast:fast,island:island)
     }
     private var chosen: String {
         account.models.first(where:{ $0.slug == account.selected })?.display_name ?? "Wybierz model"
@@ -197,7 +199,7 @@ struct GlideHome: View {
         let voice = !microphone ? "Mikrofon wyłączony." : network
             ? "Mikrofon działa również w tle. Apple może przetwarzać mowę, gdy lokalna transkrypcja jest niedostępna."
             : "Mikrofon działa również w tle. Mowę rozpoznaje iPhone."
-        let controls = limit == 0 ? "Tylko odczyt." : "Do \(limit) ruchów na polecenie. Obserwuj telefon, bo model może się pomylić."
+        let controls = automatic ? "W trybie Auto AI może dotykać ekranu, przewijać i wpisywać tekst na Twoje polecenie. Obserwuj ekran. Użyj „Przerwij”, żeby zatrzymać zadanie." : "Tylko odczyt. Bez gestów."
         let watching = watch ? " „Obserwuj” pozwala wysłać do 5 obrazów na polecenie." : ""
         return "\(voice) OpenAI otrzyma polecenia, krótki kontekst i wybrane pełne zrzuty innych aplikacji z powiadomieniami. \(controls)\(watching) Unikaj haseł i płatności. Zużywasz plan ChatGPT lub kredyty zgodnie z ustawieniami."
     }
@@ -231,12 +233,12 @@ struct GlideHome: View {
                         }
                         if !live.active && !busy && account.signedIn {
                             modelPicker
-                            Picker("Zakres",selection:$limit) {
-                                Text("Tylko odczyt").tag(0)
-                                Text("1 ruch").tag(1)
-                                Text("6 ruchów").tag(6)
-                                Text("12 ruchów").tag(12)
+                            Picker("Sterowanie",selection:$automatic) {
+                                Text("Auto").tag(true)
+                                Text("Tylko odczyt").tag(false)
                             }.pickerStyle(.segmented).padding(.top,5)
+                            Text(automatic ? "AI dobierze kroki. Użyj „Przerwij”, żeby je zatrzymać." : "AI widzi ekran i odpowiada bez dotykania.")
+                                .font(.footnote).foregroundStyle(.secondary)
                         }
                     }.multilineTextAlignment(.center)
                     if live.active { controls }
@@ -366,6 +368,11 @@ struct GlideHome: View {
                     Text("Jeśli język jest dostępny lokalnie, mowa pozostaje na iPhonie. W czasie czytania mikrofon nie przyjmuje poleceń. Użyj przycisku Przerwij, aby mówić dalej.")
                 }
                 Section {
+                    Toggle("Szybsze sterowanie",isOn:$fast)
+                } header: { Text("Auto") } footer: {
+                    Text("W trybie Auto wysyła mniejsze obrazy i ogranicza czas namysłu w obsługiwanych modelach. Wyłącz, jeśli AI pomija szczegóły. Tryb Tylko odczyt zachowuje pełną jakość.")
+                }
+                Section {
                     Toggle("Live Activity",isOn:$island)
                     if island { Toggle("Ukryj odpowiedzi w Live Activity",isOn:$hidden) }
                     Toggle("Włącz polecenie „Obserwuj”",isOn:$watch)
@@ -390,6 +397,8 @@ struct GlideHome: View {
                     LabeledContent("Klatki sprawdzone lokalnie",value:String(live.observedFrames))
                     LabeledContent("Przesłane obrazy",value:String(live.images))
                     LabeledContent("Wykonane ruchy",value:String(live.actions))
+                    LabeledContent("Ponowne oceny ekranu",value:String(live.rechecks))
+                    if live.preparationMS > 0 { LabeledContent("Przygotowanie obrazu",value:"\(live.preparationMS) ms") }
                     if live.responseMS > 0 { LabeledContent("Ostatnia odpowiedź modelu",value:"\(live.responseMS) ms") }
                 }
                 Section {

@@ -9,6 +9,15 @@ public struct PlanStream: Sendable {
 
     public init() {}
 
+    // Unknown and custom models keep their own defaults.
+    public static func canUseLowEffort(_ model: String) -> Bool {
+        switch model {
+        case "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol",
+             "gpt-5.5", "gpt-5.4": return true
+        default: return false
+        }
+    }
+
     public static func failure(_ data: Data, status: Int) -> Failure {
         let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         let payload = event?["response"] as? [String: Any] ?? event

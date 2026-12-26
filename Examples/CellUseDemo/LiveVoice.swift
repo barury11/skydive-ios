@@ -218,12 +218,12 @@ private final class SpeechFeed: @unchecked Sendable {
             let id = revision
             endpoint = Task { [weak self] in
                 do {
-                    try await Task.sleep(for:.milliseconds(610))
+                    try await Task.sleep(for:.milliseconds(420))
                     // Give a word still being spoken time to reach the recognizer.
-                    for _ in 0..<8 {
+                    for _ in 0..<12 {
                         guard let self, id == self.revision else { return }
                         if ProcessInfo.processInfo.systemUptime - self.feed.reading.voice > 0.28 { break }
-                        try await Task.sleep(for:.milliseconds(90))
+                        try await Task.sleep(for:.milliseconds(75))
                     }
                 } catch { return }
                 guard let self, id == self.revision else { return }
