@@ -157,24 +157,6 @@ final class ProbeModel {
         !extendedRun && agentRun == nil && hasSession && inputReady && !backgrounded && !evidence.ended &&
         !selectedGate.attempted && !selectedGate.armed && sequenceGate.stage == .idle
     }
-    var glideStatus = ""
-    func armGlide(goal: String, key: String?) {
-        guard canArmControlDemo, let session else { return }
-        let agent: any PhoneAgent
-        if let key {
-            agent = GlideAgent(key: key, goal: goal) { [weak self] message in
-                await self?.setGlideStatus(message)
-            }
-        } else if let name = LabelAgent.label(goal) {
-            agent = LabelAgent(target: name)
-        } else if let action = GlideCommand.local(goal) {
-            agent = ScriptedPhoneAgent(actions: [action, .finish])
-        } else { return }
-        armRuntime(session: session, agent: agent, provider: key == nil ? "Local" : "OpenAI", demo: "Glide")
-        message = "Switch to your target app now. Return to Skydive to cancel."
-        glideStatus = ""
-    }
-    private func setGlideStatus(_ text: String) { glideStatus = text }
     func armControlDemo(_ demo: String) {
         guard canArmControlDemo, let session, ["swipe", "text"].contains(demo) else { return }
         let action: PhoneAction = demo == "swipe"

@@ -11,7 +11,7 @@ import UIKit
 
     // The app service can bring an existing app forward without needing
     // that app to register a URL scheme. Only a fresh screen verifies it.
-    func openApp(_ app:QuickLaunch, valid: () -> Bool) async throws -> (Bool,GlideReport.LinkPath) {
+    func openApp(_ app:QuickLaunch, valid: () -> Bool) async throws -> (Bool,LaunchPath) {
         pickupMs = nil
         serviceMs = nil
         try Task.checkCancellation()
@@ -49,4 +49,8 @@ import UIKit
         }
         throw GlideError("Launch cancelled.")
     }
+}
+
+enum LaunchPath {
+    case alarmShortcut, serviceUnavailable, launchExpired, paired, launchRejected, launchTimeout
 }

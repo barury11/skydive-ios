@@ -6,7 +6,7 @@ import Foundation
     private var state = SkydiveAttributes.ContentState()
     private var dispatch = IslandDispatchState()
     private var sessionActive = false
-    private weak var trackedAudio: SkydiveAudio?
+    private weak var trackedAudio: LiveVoice?
     private var waveform: Task<Void, Never>?
     private var stateObserver: Task<Void, Never>?
     private var startRetry: Task<Void, Never>?
@@ -186,7 +186,7 @@ import Foundation
         return true
     }
 
-    func follow(_ audio: SkydiveAudio) {
+    func follow(_ audio: LiveVoice) {
         trackedAudio = audio
         waveform?.cancel()
         guard Self.isLive(current) else { return }

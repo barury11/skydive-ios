@@ -14,7 +14,6 @@ struct PhoneSetup: View {
     @State private var issue = ""
     @State private var openSettings = false
     @State private var retryPair = false
-    @State private var tools = false
     #if EXTERNAL_TUNNEL
     @State private var tunnelFile: URL?
     #endif
@@ -45,14 +44,14 @@ struct PhoneSetup: View {
     }
     private var detail: String {
         switch stage {
-        case .welcome: return returning ? "Skydive will use your saved pairing. Keep your iPhone unlocked and Wi-Fi on." : "Skydive needs a local connection to see your screen and tap for you. You choose when to share with OpenAI."
+        case .welcome: return returning ? "Skydive will use your saved pairing. Keep your iPhone unlocked and Wi-Fi on." : "Skydive needs a local connection to see your screen and tap for you. Screen analysis runs on this iPhone."
         case .starting: return "Allow the requests from iOS. You may need to enter your iPhone passcode."
         case .pair: return "You’ll make a quick visit to Settings. Read the steps first so you know where to go."
         case .pairing:
             return model.pairingCode == nil ? "Stay here until your six-digit code appears." : "Remember these digits before you switch to Settings. Only enter them on this iPhone."
         case .choose: return "Choose only the iPhone you’re holding."
         case .finding: return "Keep Wi-Fi on and hold your phone upright. Skydive is checking the screen and touch controls."
-        case .ready: return "Your iPhone is connected. Screen sharing with OpenAI starts only when you start a live session."
+        case .ready: return "Your iPhone is connected. You can start a local session now."
         case .failed: return issue
         }
     }
@@ -106,9 +105,6 @@ struct PhoneSetup: View {
             if !busy && (model.hasSession || !model.devices.isEmpty || model.localConnection.status == .connected) {
                 ToolbarItem(placement:.primaryAction) {
                     Menu {
-                        if model.hasSession || model.agentRun != nil {
-                            Button("Other controls",systemImage:"slider.horizontal.3") { tools = true }
-                        }
                         if model.hasSession || model.localConnection.status == .connected {
                             Button("Disconnect",systemImage:"power",role:.destructive) { disconnect() }
                         }
@@ -131,17 +127,9 @@ struct PhoneSetup: View {
                     !model.devices.contains { $0.id.rawValue == saved }
                 } ?? false) { stage = .choose }
             }
-            else if model.agentRun != nil { tools = true }
         }
         .onChange(of:model.phoneReady) { _, ready in
-            if stage == .ready && !ready && !tools { stage = .welcome }
-        }
-        .sheet(isPresented:$tools,onDismiss:{ stage = model.phoneReady ? .ready : .welcome }) {
-            NavigationStack {
-                ScrollView { GlidePanel(model:model).padding() }
-                    .navigationTitle("Other controls").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { Button("Done") { tools = false } }
-            }
+            if stage == .ready && !ready { stage = .welcome }
         }
     }
 

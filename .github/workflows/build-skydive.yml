@@ -1,0 +1,101 @@
+name: Build Skydive Local IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      tunnel:
+        description: VPN provider (use WireGuard for free Apple ID signing)
+        type: choice
+        options: [wireguard, embedded]
+        default: wireguard
+        required: true
+  push:
+    branches: [local/iphone]
+    paths-ignore:
+      - 'Docs/**'
+      - '**/*.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: skydive-ipa-${{ github.ref }}-${{ inputs.tunnel || 'wireguard' }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Unsigned iPhone build (${{ inputs.tunnel || 'wireguard' }})
+    env:
+      SKYDIVE_TUNNEL: ${{ inputs.tunnel || 'wireguard' }}
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare XcodeGen, ripgrep and Rust
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "Selected iOS SDK $sdk"
+          [[ "$sdk" == 27.* ]] || { echo "::error::This IPA needs the iOS 27 SDK"; exit 1; }
+          command -v xcodegen || brew install xcodegen
+          command -v rg || brew install ripgrep
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
+            sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --no-modify-path
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Configure unsigned build
+        run: |
+          cp Config/Local.xcconfig.example Config/Local.xcconfig
+          sed -i '' 's/^PROBE_BUNDLE_ID = .*/PROBE_BUNDLE_ID = io.github.barury11.skydive/' Config/Local.xcconfig
+
+      - name: Build, package and test with the upstream script
+        run: bash Scripts/build-macos.sh
+
+      # The script packages the app before running its host-side Swift tests.
+      - name: Check IPA and expected extensions
+        id: verify
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          ipa=.build/cell-use-demo-unsigned.ipa
+          unzip -tq "$ipa"
+          app=Payload/CellUseDemo.app
+          unzip -Z1 "$ipa" "$app/CellUseDemo"
+          unzip -Z1 "$ipa" "$app/Frameworks/llama.framework/llama"
+          unzip -Z1 "$ipa" "$app/PlugIns/SkydiveActivity.appex/SkydiveActivity"
+          for component in "$app" "$app/PlugIns/SkydiveActivity.appex"; do
+            unzip -p "$ipa" "$component/Info.plist" > "$RUNNER_TEMP/component.plist"
+            sdk=$(plutil -extract DTSDKName raw "$RUNNER_TEMP/component.plist")
+            version=$(plutil -extract CFBundleVersion raw "$RUNNER_TEMP/component.plist")
+            minimum=$(plutil -extract MinimumOSVersion raw "$RUNNER_TEMP/component.plist")
+            echo "Checked $component · build $version · $sdk · minimum $minimum"
+            [[ "$sdk" == iphoneos27.* && "$minimum" == 27.* ]]
+            if [[ "$component" == "$app" ]]; then build="$version"; else [[ "$build" == "$version" ]]; fi
+          done
+          if [[ "$SKYDIVE_TUNNEL" == wireguard ]]; then
+            unzip -Z1 "$ipa" > "$RUNNER_TEMP/ipa-files.txt"
+            if grep -E '\.appex/' "$RUNNER_TEMP/ipa-files.txt" | grep -v "^$app/PlugIns/SkydiveActivity[.]appex/"; then
+              echo "::error::Unexpected extension in WireGuard IPA"
+              exit 1
+            fi
+            output=Skydive-Local-$build-WireGuard-unsigned.ipa
+          else
+            unzip -Z1 "$ipa" "$app/PlugIns/GlideTunnel.appex/GlideTunnel"
+            output=Skydive-unsigned.ipa
+          fi
+          cp "$ipa" "$output"
+          echo "ipa=$output" >> "$GITHUB_OUTPUT"
+
+      - name: Upload unsigned IPA
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.verify.outputs.ipa }}
+          archive: false
+          if-no-files-found: error

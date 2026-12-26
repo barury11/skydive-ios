@@ -2,7 +2,7 @@ name: Validate cell-use
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [local/iphone]
     paths:
       - Runtime/**
       - Examples/**
@@ -59,3 +59,13 @@ jobs:
           name: unsigned-cell-use-demo
           path: .build/cell-use-demo-unsigned.ipa
           if-no-files-found: error
+  local-ios-check:
+    name: Type-check voice, session UI and Live Activity
+    if: github.ref == 'refs/heads/local/iphone'
+    runs-on: macos-26-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: bash Scripts/test-local-ios.sh
