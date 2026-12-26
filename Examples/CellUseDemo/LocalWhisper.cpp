@@ -1,6 +1,7 @@
 #include "LocalWhisper.h"
 #include <whisper/whisper.h>
 #include <cstring>
+#include <cmath>
 
 void *local_voice_create(const char *file) try {
     auto params = whisper_context_default_params();
@@ -14,6 +15,18 @@ void local_voice_free(void *model) {
 
 int32_t local_voice_read(void *model, const float *pcm, int32_t count, char *out, int32_t capacity) try {
     if (!model || !pcm || count < 3200 || count > 16 * 16000 || !out || capacity < 2) return -1;
+    // Independent of the upstream endpoint detector, skip silent recordings,
+    // microphone transients and invalid samples before invoking the decoder.
+    int active = 0;
+    for (int i = 0; i + 320 <= count; i += 320) {
+        double energy = 0;
+        for (int j = i; j < i + 320; ++j) {
+            if (!std::isfinite(pcm[j])) return 0;
+            energy += pcm[j] * pcm[j];
+        }
+        if (energy > 320.0 * 0.006 * 0.006) ++active;
+    }
+    if (active < 6) return 0;
     auto ctx = static_cast<whisper_context *>(model);
     auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     params.language = "pl";

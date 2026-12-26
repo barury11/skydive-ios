@@ -1,154 +1,49 @@
-<div align="center">
-  <img src="Docs/Brand/skydive.webp" width="100%" alt="Skydive for iOS — Control your iPhone by voice">
-  <br><br>
-  <strong>iOS 27</strong> &nbsp; · &nbsp; Swift 6 &nbsp; · &nbsp; SwiftUI &nbsp; · &nbsp; Metal &nbsp; · &nbsp; WebRTC
-  <br><br>
-  <a href="#first-session">First session</a> &nbsp; · &nbsp;
-  <a href="#build-for-iphone">Build for iPhone</a> &nbsp; · &nbsp;
-  <a href="#privacy-and-control">Privacy</a> &nbsp; · &nbsp;
-  <a href="#inside-the-app">Inside the app</a>
-</div>
+# Skydive Local na iPhone’a
 
-<br>
+Ta gałąź rozwija [Skydive dla iOS](https://github.com/JuanQuenga/skydive-ios) z [obsługą WireGuard](https://github.com/JuanQuenga/skydive-ios/pull/19). Rozpoznawanie polskich poleceń, analiza napisów, dobór gestów i odpowiedzi działają na telefonie. Nie trzeba logować się do ChatGPT ani uruchamiać komputera do obsługi sesji.
 
-> **“Open Spotify and go to Your Library.”**<br>
-> **“Keep the music playing and open Calculator.”**
+## Pierwsze uruchomienie
 
-Skydive lets you talk to your iPhone across apps. It shares the screen and microphone with OpenAI, then translates the assistant’s commands into taps, swipes, typing, and Home presses. Once you’ve installed and paired the app, you can unplug the Mac.
+1. Pobierz unsigned IPA z [GitHub Actions](https://github.com/barury11/skydive-ios/actions/workflows/build-skydive.yml?query=branch%3Alocal%2Fiphone). Podpisz aplikację razem z jej frameworkami. Zostaw rozszerzenie SkydiveActivity, jeśli chcesz widzieć Live Activity. Ta wersja wymaga iOS 27, trybu dewelopera i fizycznego iPhone’a. Zachowuje identyfikator wcześniejszego buildu, więc po takim samym podpisaniu może go zastąpić.
+2. Otwórz ustawienia w aplikacji i uruchom **Test mowy · Whisper PL**. Powiedz „Przewiń w dół”, zrób krótką pauzę i porównaj tekst z tym, co powiedziałeś. Do tego testu wystarczy mikrofon. Model mowy jest już w paczce.
+3. Naciśnij **Pobierz Qwen3 0.6B**. Zostaw aplikację otwartą do zakończenia pobierania i weryfikacji ok. 639 MB. Wybierz **Sprawdź model**. Możesz to zrobić przed parowaniem. Bez Qwena nadal działają dosłowne komendy, przewijanie i czytanie napisów.
+4. Włącz Wi-Fi, otwórz **Parowanie i WireGuard** i zezwól na dostęp do sieci lokalnej. Jeżeli nie masz profilu, użyj **Export to WireGuard**, zaimportuj go do [WireGuard](https://apps.apple.com/app/wireguard/id1441195209) i włącz tunel. Zastąpi on inny aktywny VPN. Nie udostępniaj profilu ani kodu parowania.
+5. W razie potrzeby wybierz **Start pairing**. Gdy pojawi się sześć cyfr, przejdź do **Ustawień iOS → Prywatność i ochrona → Tryb dewelopera**, wybierz Skydive i wpisz kod. Po sprawdzeniu obrazu i dotyku wróć przyciskiem **Done**.
+6. Wybierz **Mowa i tekst** oraz **Sterowanie**, rozpocznij sesję i potwierdź dostęp. Trzymaj odblokowany telefon pionowo. W trybie **Tylko odczyt** aplikacja nie uruchamia gestów.
 
-> [!NOTE]
-> **Unofficial iOS client · v0.30.0 · Build 76**<br>
-> This independent project has no affiliation with or endorsement from OpenAI or Apple. It requires a ChatGPT account with Skydive access. The connection is experimental, and service changes can break sign-in or live sessions.
+## Pierwsze polecenia
 
-## First session
+| Powiedz | Co się stanie |
+|---|---|
+| Otwórz Zegar | Aplikacja użyje lokalnego połączenia z telefonem. Tak samo otwiera Mapy i Spotify. |
+| Otwórz Zegar, a potem kliknij Stoper | Po otwarciu Zegara aplikacja wyszuka widoczny, jednoznaczny napis „Stoper”. |
+| Otwórz Ustawienia | Aplikacja przejdzie na ekran główny i poszuka widocznej etykiety „Ustawienia”. |
+| Przewiń w dół | Telefon przewinie otwartą aplikację bez uruchamiania Qwena. |
+| Przeczytaj ekran | Usłyszysz rozpoznane napisy, jeśli masz włączone odpowiedzi głosowe. |
+| Wybierz opcję zmiany jasności | Qwen dobierze jedną z widocznych etykiet. Wynik może być błędny. |
+| O czym jest ten tekst? | Qwen odpowie na podstawie napisów z otwartej aplikacji. Pytanie samo nie uruchomi gestu. |
+| Anuluj, Pauza lub Stop | Odpowiednio przerwij bieżące zadanie, wstrzymaj nasłuch lub zakończ sesję. |
 
-| | On your iPhone |
-|:--:|:--|
-| **01** | **Connect ChatGPT.** Approve sign-in on OpenAI’s page. The app saves your session in the iPhone Keychain. |
-| **02** | **Set up phone control.** Keep Wi-Fi on and your phone upright. Allow Local Network access and the local VPN. If prompted, follow the pairing instructions below. |
-| **03** | **Start session.** Confirm sharing and allow the microphone. Wait for **Listening**, then say *“Open Calculator and tap seven.”* |
-| **04** | **Check the result.** Tap the Live Activity to return to Skydive. Choose **Pause** to take a break or **Stop session** to finish. |
+Wypowiadaj krótkie polecenia. Po przerwie w głosie aplikacja rozpoznaje wypowiedź. Podczas mówienia asystenta lub rozpoznawania poprzedniej wypowiedzi użyj przycisku w Live Activity, żeby przerwać działanie. Dłuższe zadanie możesz podzielić na maksymalnie sześć poleceń połączonych słowami „a potem”. Gdy używasz samego tekstu, wyślij polecenie i przejdź do aplikacji w ciągu 15 sekund. iOS może ograniczyć czas działania w tle.
 
-<details>
-<summary><strong>Pair this iPhone for the first time</strong></summary>
+## Zakres działania i prywatność
 
-In **Settings → Phone control**, tap **Start pairing**. Wait for six digits to appear before leaving Skydive. Open the iPhone’s **Settings → Privacy & Security → Developer Mode**, select **Skydive**, and enter the code. Keep it private.
-
-Return to Skydive and tap **Done** when the screen and touch checks finish. Future sessions reuse the saved pairing.
-
-</details>
-
-<details>
-<summary><strong>Using Tailscale or another VPN?</strong></summary>
-
-Skydive’s [embedded tunnel](Docs/embedded-tunnel.md) routes phone-control traffic back to the iPhone. Activating it can disconnect another VPN, including Tailscale. Stopping voice control leaves the tunnel available for the next session.
-
-To turn it off, open **Settings → Phone control → … → Disconnect** in Skydive. Reconnect your usual VPN if needed.
-
-</details>
+- Sesja działa do jej zakończenia, utraty połączenia lub przerwania przez system. Przerwij ją przed otwieraniem banku, wpisywaniem haseł i przeglądaniem prywatnych danych. Obserwuj ekran. Filtry wrażliwych nazw i bieżącego obrazu nie wykrywają każdej sytuacji.
+- Lokalny strumień obrazu dostarcza aktualne klatki. Vision odczytuje tekst na żądanie. Qwen otrzymuje tekst, nie analizuje wideo ani ikon bez podpisów. Model nie ma dostępu do dowolnych współrzędnych. Aplikacja ponownie sprawdza etykietę i położenie przed stuknięciem. Może się pomylić. Gest nie potwierdza uzyskania zamierzonego efektu.
+- Mikrofon i obrazy nie są przesyłane do dostawcy AI. Podczas pobierania modelu aplikacja kontaktuje się z Hugging Face. Aplikacje otwierane poleceniami mogą korzystać z własnych usług. Historia rozmowy zostaje w pamięci, a dziennik ostatniej próby zawiera tylko etapy i czasy. Po awarii otwórz **Ustawienia → Dziennik sesji** przed następną próbą.
+- [Whisper base Q5_1](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-base-q5_1.bin) i [whisper.cpp](https://github.com/ggml-org/whisper.cpp) służą do rozpoznawania polskiej mowy. [Qwen3 0.6B Q8_0](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF) działa przez [llama.cpp](https://github.com/ggml-org/llama.cpp). Oba silniki pracują na CPU bez JIT. Większe obciążenie może zwiększyć zużycie baterii i pamięci.
+- Lokalny wariant nie korzysta ze zdalnego logowania, zdalnej sesji ani WebRTC. Historyczne pliki oryginalnego projektu wyłączone z kompilacji pozostały dla porównania.
 
 ## Build for iPhone
 
-Use a **physical iPhone running iOS 27** with Developer Mode enabled. On the Mac, select Xcode 27, prepare the phone in Xcode, and use an Apple development team that supports the Network Extensions capability.
-
-Install Git, Python 3, XcodeGen, ripgrep and Rust via rustup. Ensure both `cargo` and `rustup` are on your path.
+Do samodzielnej kompilacji potrzebujesz Xcode 27, XcodeGen, Git, Pythona 3, ripgrep i Rust z rustup. Skonfiguruj własne identyfikatory w Config/Local.xcconfig. Wersja WireGuard nie zawiera rozszerzenia tunelu.
 
 ```sh
-git clone https://github.com/JuanQuenga/skydive-ios.git
-cd skydive-ios
 cp Config/Local.xcconfig.example Config/Local.xcconfig
+SKYDIVE_TUNNEL=wireguard bash Scripts/build-macos.sh
 ```
 
-Set your unique bundle ID and team ID in the ignored local configuration.
-
-```xcconfig
-PROBE_BUNDLE_ID = com.example.skydive
-PROBE_TEAM = YOUR_TEAM_ID
-```
-
-```sh
-bash Scripts/build-macos.sh
-open CellUseDemo.xcodeproj
-```
-
-The [build script](Scripts/build-macos.sh) fetches the pinned dependencies, builds the Rust bridge, generates the Xcode project, compiles an unsigned device build, and runs the Swift package tests. Select the **CellUseDemo** scheme and your iPhone in Xcode. Choose **Product → Run** to sign and install **Skydive**.
-
-With a free Apple account, use the [WireGuard build option](Docs/wireguard.md). It leaves out the embedded VPN extension that requires a paid team.
-
-## Opening apps
-
-Try “Open Spotify”, “Open Clock” or “Open Apple Maps”. Skydive keeps one app-service connection per paired session and handles launches alongside screenshot capture. It doesn’t terminate running apps or pass arguments. If the app service is unavailable, Skydive can still use Home or Search. Check the destination since a successful request doesn’t guarantee the app came to the front.
-
-Use **Settings → Open apps directly** to turn this feature on or off. **Usage & history** separates time waiting for a launch request to be picked up, time spent in the app service and time waiting for the next screen.
-
-For a fixed alarm routine, create a shortcut called **Skydive Alarms** in Apple Shortcuts. Choose your usual alarms and set the action to **Turn On** so running it twice doesn’t turn them off. Test it, then enable **Settings → Use my alarm shortcut**. Say “Run my alarm shortcut” from the listening screen. Only enable this if you trust the shortcut, since it can run all its actions. Skydive sends no parameters and allows one attempt per session. Requests for specific time ranges still use visual control in Clock.
-
-## Privacy and control
-
-> [!IMPORTANT]
-> **Start session** shares your microphone and entire screen, including visible notifications. After the first confirmation, sharing starts with one tap. Returning to the app keeps sharing active until you pause or stop.
-
-- **Your controls** · Use **Settings → Ask before sharing next time** to restore the confirmation. Sign out in Settings to remove the saved ChatGPT session.
-- **Your data** · The local report records timings, command categories and outcomes. It excludes screenshots, audio, transcripts, typed text and coordinates. Skydive keeps the latest 20 reports on this iPhone, including start dates and build numbers. Use **Settings → Usage & history → Delete history** to clear them.
-- **Your usage** · **Settings → Usage & history** shows available account limits and estimates the change during a session. Rounding, delayed updates and other activity can affect the estimate.
-- **Your safety** · A delivered tap can still hit the wrong target. Supervise actions, silence sensitive notifications and pause before opening private screens. Avoid purchases, passwords and destructive actions.
-
-### Starting with the Action Button
-
-On supported iPhones, open **Settings → Action Button → Shortcut → Choose a Shortcut** and select **Start Skydive**. Press and hold the button to launch the app. The shortcut requires local authentication and follows the same sign-in, setup and sharing preferences as the Start button. It leaves an active or paused session alone.
-
-### Reading feedback and reviewing a run
-
-The compact Dynamic Island shows five microphone bars while listening, and switches to a short preview when Skydive replies. The app checks the latest sound levels every 40 ms while backgrounded and skips redundant updates. The flower turns as Skydive performs actions or changes state. iOS controls how often the display refreshes. Press and hold to read the full preview. Skydive asks iOS to expand the Island only for answers, explicit spoken replies, and issues or questions for you—routine UI actions stay quiet. Progress updates stay quiet. iOS controls expansion and may play a sound. If screen updates or touch control stall, press and hold the Island for recovery instructions.
-
-Choose **Settings → Hide reply previews** to keep reply text in Skydive. If Live Activities are unavailable, you can still read answers in the app.
-
-Tap the **speech bubbles** at the top left to read, copy or share a reply. The latest 30 replies are stored in a protected file on this iPhone, excluded from backups and separate from run reports. Swipe to delete one, use the trash button to clear all, or sign out to erase history. Opening replies keeps the current session sharing. Pause first to keep past answers off the shared screen.
-
-Open **Settings → Usage & history** and choose a run. The timeline shows when a command arrived for processing, how long it spent waiting in the queue, and how long the app waited for a new screen after delivery. The scroll categories describe finger travel as a fraction of the screen (8%, 25%, or 64%). Actual list movement depends on the app. The timeline keeps the latest 512 events per run. Help and reply events record their category only.
-
-### Screen capture and microphone
-
-Skydive streams a sequence of screenshots over WebRTC. It skips duplicate frames, waits for fresh images after taps and checks whether a list is still moving after a scroll. Fast animations can still make the next action take longer.
-
-Use **Settings → Test microphone** to check sound locally without starting a session. **Test phone control** checks screenshot capture over the local VPN. Neither test sends audio or screenshots to OpenAI.
-
-<details>
-<summary><strong>Why we left out HEVC capture and Automation Mode</strong></summary>
-
-- **HEVC display streaming.** During testing, both Skydive and Voice Memos received silence, even after Skydive closed. Restarting the iPhone restored sound. An [Apple engineer explains](https://developer.apple.com/forums/thread/837948) that interactive Device Hub sessions disable microphone and camera input for privacy. That makes the display service a likely cause. We couldn't confirm why the silence persisted or isolate the codec itself.
-- **Automation Mode.** We tried reading the accessibility state of switches before tapping them. iOS sometimes requested a passcode on every session, startup could stall, and the automation indicator sometimes remained after Stop. This build uses screenshots to locate controls. Check important results, especially alarms.
-
-</details>
-
-## Inside the app
-
-| Layer | What it does |
-|---|---|
-| [SwiftUI](Examples/CellUseDemo/GlideHome.swift) · [Metal](Examples/CellUseDemo/SkydiveGlass.swift) | Renders the glass mark and manages session controls. The animation respects Reduce Motion. |
-| [WebRTC](Examples/CellUseDemo/GlideLive.swift) | Carries microphone audio, screen frames, commands and acknowledgments directly between the phone and Skydive. |
-| [Frame processing](Examples/CellUseDemo/SkydiveRenderer.swift) | Resizes screen images off the main thread and skips identical frames when the screen is idle. |
-| [Touch delivery](Examples/CellUseDemo/GlideCommands.swift) | Maintains contact through a drag and rejects queued input from an earlier screen after navigation. |
-| [Live Activity](Examples/SkydiveActivity/SkydiveWidget.swift) | Shows sharing status on the Lock Screen and short replies in the expanded Dynamic Island. |
-| [Local diagnostics](Examples/CellUseDemo/GlideDiagnostics.swift) | Records the last run and separates screen processing time from command execution. |
-
-<details>
-<summary><strong>Run the app checks on macOS</strong></summary>
-
-```sh
-set -e
-for check in audio live reconnect login diagnostics renderer glass; do
-  bash "Scripts/test-${check}.sh"
-done
-```
-
-The glass test needs a Metal-capable Mac. These checks cover local behavior. Voice recognition, account access and accurate placement on the Home Screen still require a physical-device test.
-
-</details>
-
-## Future features
-
-**Optional spoken replies** · Skydive could use Grok text-to-speech to read replies aloud while you’re using another app. Only the reply text would go to Grok. Skydive would keep handling microphone input and phone control, and you could still read each reply in your inbox.
+Testy logiki uruchomisz przez `swift test` oraz `swift test --package-path Runtime`. Automatyczne testy na macOS sprawdzają też działanie silników na komputerze. Dokładność polskich transkrypcji, zachowanie w tle i miejsce dotyku sprawdź na iPhonie. W projekcie dostępne są [licencje silników i modelu mowy](Licenses/).
 
 ## Credits
 

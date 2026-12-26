@@ -14,7 +14,7 @@ public enum LiveShortcut: String, Sendable, Equatable {
         guard control else { return nil }
         switch input {
         case "ekran główny", "wróć na ekran główny", "go home", "home screen": return .home
-        case "otwórz zegar", "włącz zegar", "uruchom zegar", "open clock": return .clock
+        case "otwórz zegar", "otwórz zegara", "otwórz aplikację zegar", "włącz zegar", "uruchom zegar", "open clock": return .clock
         case "otwórz mapy", "włącz mapy", "uruchom mapy", "open maps", "otwórz mapy apple": return .maps
         case "otwórz spotify", "włącz spotify", "uruchom spotify", "otwórz aplikację spotify", "open spotify": return .spotify
         case "przewiń w górę", "przewiń do góry", "przewiń wyżej", "scroll up": return .up

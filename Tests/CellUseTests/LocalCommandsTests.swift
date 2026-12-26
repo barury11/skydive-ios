@@ -3,6 +3,7 @@ import XCTest
 
 final class LocalCommandsTests: XCTestCase {
     func testPolish() {
+        XCTAssertEqual(LocalCommand.parse("Otwórz zegara potem kliknij Alarm."),[.shortcut(.clock),.tap("alarm")])
         XCTAssertEqual(LocalCommand.parse("Otwórz Zegar, a potem kliknij Alarm."),[.shortcut(.clock),.tap("alarm")])
         XCTAssertEqual(LocalCommand.parse("Przewiń w dół i przeczytaj ekran"),[.shortcut(.down),.read])
         XCTAssertEqual(LocalCommand.parse("Wybierz opcję zmiany jasności"),[.choose("zmiany jasności")])

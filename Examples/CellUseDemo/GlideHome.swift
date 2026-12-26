@@ -195,7 +195,7 @@ struct GlideHome: View {
                                 Text("Sterowanie").tag(true)
                                 Text("Tylko odczyt").tag(false)
                             }.pickerStyle(.segmented).padding(.top,5)
-                            Text(automatic ? "Powiedz „Otwórz Zegar, a potem kliknij Alarm”." : "AI widzi ekran i odpowiada bez dotykania.")
+                            Text(automatic ? "Powiedz „Otwórz Zegar, a potem kliknij Stoper”." : "AI widzi ekran i odpowiada bez dotykania.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }.multilineTextAlignment(.center)
@@ -308,7 +308,7 @@ struct GlideHome: View {
                     NavigationLink("Dziennik sesji") { SessionReport(log:live.startup) }
                 }
                 Section {
-                    Text("„Otwórz Zegar, a potem kliknij Alarm”")
+                    Text("„Otwórz Zegar, a potem kliknij Stoper”")
                     Text("„Przewiń w dół” lub „Przeczytaj ekran”")
                     Text("„Wybierz opcję zmiany jasności”")
                     Text("„Anuluj” przerywa zadanie. „Stop” kończy sesję.")

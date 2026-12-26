@@ -41,6 +41,8 @@ void *local_ai_load(const char *file) try {
     auto m = llama_model_default_params();
     // Metal commands cannot be submitted reliably after the user switches apps.
     m.n_gpu_layers = 0;
+    static ggml_backend_dev_t cpuOnly[] = { nullptr };
+    m.devices = cpuOnly;
     m.use_extra_bufts = false;
     auto engine = std::make_unique<Engine>();
     engine->model = llama_model_load_from_file(file, m);
