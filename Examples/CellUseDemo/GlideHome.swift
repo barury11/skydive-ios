@@ -2,6 +2,7 @@ import SwiftUI
 import SafariServices
 import UniformTypeIdentifiers
 import AVFoundation
+import Combine
 import CellUse
 
 struct ApprovalPage: Identifiable {
@@ -36,6 +37,7 @@ struct GlideHome: View {
     @AppStorage("plan.live.language") private var language = "pl-PL"
     @AppStorage("plan.live.network") private var network = false
     @AppStorage("plan.live.hide") private var hidden = false
+    @AppStorage("plan.live.island") private var island = true
     @AppStorage("plan.live.watch") private var watch = false
     @AppStorage("plan.live.limit") private var limit = 0
     @Environment(\.scenePhase) private var phase
@@ -45,7 +47,7 @@ struct GlideHome: View {
     private var busy: Bool { operation != nil || live.closing || live.phone.closing }
     private var ready: Bool { paired || live.phone.phoneReady }
     private var options: LiveOptions {
-        LiveOptions(language:language,networkSpeech:network,voice:microphone,spoken:speak,hidden:hidden,observe:watch,limit:limit)
+        LiveOptions(language:language,networkSpeech:network,voice:microphone,spoken:speak,hidden:hidden,observe:watch,limit:limit,island:island)
     }
     private var chosen: String {
         account.models.first(where:{ $0.slug == account.selected })?.display_name ?? "Wybierz model"
@@ -165,7 +167,8 @@ struct GlideHome: View {
                 if preparing { operation?.cancel() }
                 live.stop("Telefon zablokowany. Sesja zakończona.")
             }
-            .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)) { info in
+            .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification)
+                .receive(on:DispatchQueue.main)) { info in
                 if (info.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue {
                     live.pause("Przerwano dźwięk. Wznów sesję, kiedy będziesz gotowy.")
                 }
@@ -198,6 +201,16 @@ struct GlideHome: View {
                         Text(state).font(.title.bold()).tracking(-0.7)
                         Text(verbatim:detail).font(.body).foregroundStyle(problem.isEmpty ? Color.secondary : Color.red)
                             .lineLimit(5).privacySensitive().textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                        if let stage = live.interruptedStage {
+                            VStack(spacing:6) {
+                                Label("Przerwano start sesji",systemImage:"exclamationmark.triangle")
+                                    .font(.subheadline.bold()).foregroundStyle(.orange)
+                                Text("Ostatni etap · \(stage)").font(.subheadline).textSelection(.enabled)
+                                Text("W ustawieniach możesz osobno wyłączyć mikrofon i Live Activity.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                                Button("Ukryj") { live.dismissInterrupted() }.font(.footnote)
+                            }.padding(12).background(.white,in:RoundedRectangle(cornerRadius:16))
+                        }
                         if !live.active && !busy && account.signedIn {
                             modelPicker
                             Picker("Zakres",selection:$limit) {
@@ -327,7 +340,8 @@ struct GlideHome: View {
                     Text("Jeśli język jest dostępny lokalnie, mowa pozostaje na iPhonie. W czasie czytania mikrofon nie przyjmuje poleceń. Użyj przycisku Przerwij, aby mówić dalej.")
                 }
                 Section {
-                    Toggle("Ukryj odpowiedzi w Live Activity",isOn:$hidden)
+                    Toggle("Live Activity",isOn:$island)
+                    if island { Toggle("Ukryj odpowiedzi w Live Activity",isOn:$hidden) }
                     Toggle("Włącz polecenie „Obserwuj”",isOn:$watch)
                 } header: { Text("Ekran") } footer: {
                     Text("Powiedz np. „Obserwuj, kiedy skończy się pobieranie”. Przez 30 s aplikacja szuka zmian i wysyła do 5 obrazów. Bez gestów. Każde zapytanie może zużywać plan lub kredyty.")

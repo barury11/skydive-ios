@@ -1,6 +1,6 @@
 # Sesja na iPhonie z planem ChatGPT
 
-Gałąź **codex/iphone-live** jest niezależnym wariantem klienta iOS. Wersja 78 korzysta z publicznego Responses API na podstawie zgody udzielonej podczas logowania. Po skonfigurowaniu telefonu nie wymaga działającego komputera ani własnego klucza API. Wymaga internetu, modelu obsługującego obrazy i konta z dostępem do tej integracji. Korzystanie z modelu może zużywać plan lub kredyty zgodnie z ustawieniami ChatGPT.
+Gałąź **codex/iphone-live** jest niezależnym wariantem klienta iOS. Wersja 79 korzysta z publicznego Responses API na podstawie zgody udzielonej podczas logowania. Po skonfigurowaniu telefonu nie wymaga działającego komputera ani własnego klucza API. Wymaga internetu, modelu obsługującego obrazy i konta z dostępem do tej integracji. Korzystanie z modelu może zużywać plan lub kredyty zgodnie z ustawieniami ChatGPT.
 
 ## Instalacja i pierwsza rozmowa
 
@@ -34,3 +34,9 @@ Gałąź **codex/iphone-live** jest niezależnym wariantem klienta iOS. Wersja 7
 - **Dostęp.** Przy błędzie logowania lub wyczerpaniu limitu zakończ sesję, sprawdź [użycie w ChatGPT](https://chatgpt.com/settings/usage) i dostęp do planu w przestrzeni roboczej. Test tekstowy potwierdza tylko działanie tekstu. Jeśli model nie analizuje obrazu, spróbuj innego dostępnego modelu. Brak automatycznego przełączenia na inne rozliczenie.
 
 [Logowanie z planem ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) · [Możliwości i ograniczenia](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) · [Analiza oryginalnego klienta](skydive-live-codex.md)
+
+## Gdy start sesji zostanie przerwany
+
+W buildzie 79 najpierw sprawdź **Tylko odczyt** z włączonym mikrofonem. Poczekaj 10 sekund bez polecenia. Jeśli aplikacja zniknie, otwórz ją ponownie i zanotuj **Ostatni etap**. W pamięci podręcznej zostaje tylko nazwa ostatniego etapu startu. Znacznik znika po 8 sekundach aktywnej sesji, przy zwykłym błędzie, anulowaniu, pauzie lub zakończeniu. Wymuszone zamknięcie też może zostawić ten ślad.
+
+W **Ustawieniach** możesz oddzielnie wyłączyć **Mikrofon** i **Live Activity**. Wypróbuj najpierw sam tryb tekstowy, potem opcjonalnie wyłącz Live Activity. Porównaj uruchamianie bez słuchawek i ze słuchawkami. Zmiana trybu nie wymaga ponownego parowania telefonu. W razie problemu z głosem użyj **Test mikrofonu** i sprawdź uprawnienia do mikrofonu i rozpoznawania mowy w ustawieniach iOS.

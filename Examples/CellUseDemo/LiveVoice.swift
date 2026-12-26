@@ -26,8 +26,9 @@ private final class SpeechFeed: @unchecked Sendable {
         return (levels,lastBuffer,lastVoice)
     }
     func tap() -> AVAudioNodeTapBlock {
-        { [weak self] buffer, _ in
-            guard let self, let channel = buffer.floatChannelData, buffer.frameLength > 0 else { return }
+        { @Sendable [weak self] buffer, _ in
+            guard let self, buffer.frameLength > 0, buffer.format.channelCount > 0,
+                  let channel = buffer.floatChannelData else { return }
             var rms: Float = 0
             vDSP_rmsqv(channel[0],1,&rms,vDSP_Length(buffer.frameLength))
             let value = UInt64(min(15, max(0, rms.isFinite ? rms * 180 : 0)))
@@ -63,16 +64,26 @@ private final class SpeechFeed: @unchecked Sendable {
     var listening: Bool { engine != nil }
     var usesLocalSpeech: Bool { local }
 
-    func authorize(language: String, allowNetwork: Bool) async throws {
+    func authorize(language: String, allowNetwork: Bool, startup: SessionStartup) async throws {
+        startup.mark(.microphone)
         guard await AVAudioApplication.requestRecordPermission() else {
             throw GlideError("Zezwól na mikrofon w Ustawieniach iOS albo wybierz tryb tekstowy.")
         }
         try Task.checkCancellation()
-        let status: SFSpeechRecognizerAuthorizationStatus = await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning:$0) }
+        startup.mark(.speech)
+        let allowed: Bool
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized: allowed = true
+        case .notDetermined:
+            allowed = await SpeechPermission.ask { @Sendable reply in
+                SFSpeechRecognizer.requestAuthorization { @Sendable status in
+                    reply(status == .authorized)
+                }
+            }
+        default: allowed = false
         }
         try Task.checkCancellation()
-        guard status == .authorized else { throw GlideError("Zezwól na rozpoznawanie mowy w ustawieniach iOS.") }
+        guard allowed else { throw GlideError("Zezwól na rozpoznawanie mowy w ustawieniach iOS albo wyłącz Mikrofon w aplikacji.") }
         guard let recognizer = SFSpeechRecognizer(locale:Locale(identifier:language)), recognizer.isAvailable
         else { throw GlideError("Rozpoznawanie mowy jest niedostępne. Sprawdź język lub użyj tekstu.") }
         local = recognizer.supportsOnDeviceRecognition
@@ -83,7 +94,8 @@ private final class SpeechFeed: @unchecked Sendable {
         self.recognizer = recognizer
     }
 
-    func start() throws {
+    func start(startup: SessionStartup? = nil) throws {
+        startup?.mark(.audio)
         guard engine == nil, recognizer != nil else { throw GlideError("Mikrofon nie jest gotowy.") }
         guard !AVAudioApplication.shared.isInputMuted else { throw GlideError("Włącz mikrofon w centrum sterowania.") }
         let audio = AVAudioSession.sharedInstance()
@@ -91,16 +103,12 @@ private final class SpeechFeed: @unchecked Sendable {
         try? audio.setPreferredIOBufferDuration(0.01)
         try audio.setActive(true)
         let next = AVAudioEngine()
-        let node = next.inputNode
-        let format = node.outputFormat(forBus:0)
-        guard format.channelCount > 0, format.sampleRate > 0 else {
+        guard audio.isInputAvailable, PlanStartMicrophone(next, feed.tap()) else {
             try? audio.setActive(false,options:.notifyOthersOnDeactivation)
-            throw GlideError("Brak wejścia audio.")
+            throw GlideError("Mikrofon niedostępny. Sprawdź słuchawki i spróbuj ponownie albo wyłącz Mikrofon w aplikacji.")
         }
-        node.installTap(onBus:0,bufferSize:1024,format:format,block:feed.tap())
         engine = next
-        do { try next.start() }
-        catch { stop(); throw error }
+        startup?.mark(.dictation)
         failures = 0
         listen()
         let origin = ProcessInfo.processInfo.systemUptime
@@ -245,9 +253,8 @@ private final class SpeechFeed: @unchecked Sendable {
         watchdog?.cancel()
         resetRecognition()
         guard let engine else { return }
-        engine.stop()
-        engine.inputNode.removeTap(onBus:0)
         self.engine = nil
+        PlanStopMicrophone(engine)
         try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
     }
 }

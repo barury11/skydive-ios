@@ -1,6 +1,6 @@
 # Skydive · sesje z planu ChatGPT na iPhonie
 
-**Gałąź codex/iphone-live · iOS 27 · build 78**
+**Gałąź codex/iphone-live · iOS 27 · build 79**
 
 ![Skydive](Docs/Brand/skydive.webp)
 

@@ -11,6 +11,7 @@ struct LiveOptions {
     let language: String
     let networkSpeech, voice, spoken, hidden, observe: Bool
     let limit: Int
+    var island = true
 }
 
 @MainActor @Observable final class LiveSession {
@@ -22,6 +23,10 @@ struct LiveOptions {
     let phone = ProbeModel()
     let account = PlanAccount()
     private let activity = SessionActivity()
+    private let startup = SessionStartup()
+    @ObservationIgnored private var readyTimer: Task<Void,Never>?
+    private(set) var showInterrupted = true
+    var interruptedStage: String? { showInterrupted ? startup.interrupted?.rawValue : nil }
     private let voice = LiveVoice()
     private let launcher = PairedLauncher()
     private var options = LiveOptions(language:"pl-PL",networkSpeech:false,voice:true,spoken:true,hidden:false,observe:false,limit:0)
@@ -54,13 +59,30 @@ struct LiveOptions {
     var localSpeech: Bool { voice.usesLocalSpeech }
     var mode: String { options.limit == 0 ? "Odczyt" : "Sterowanie" }
 
+    func dismissInterrupted() {
+        showInterrupted = false
+        startup.clear()
+    }
+
+    private func finishStartup() {
+        readyTimer?.cancel()
+        readyTimer = nil
+        startup.clear()
+    }
+
     func begin(_ settings: LiveOptions) async throws {
         guard !active, !closing, account.signedIn, !account.selected.isEmpty else { throw GlideError("Wybierz konto i model.") }
+        dismissInterrupted()
+        defer { if !active { finishStartup() } }
         options = settings
         selected = account.selected
-        if settings.voice { try await voice.authorize(language:settings.language,allowNetwork:settings.networkSpeech) }
+        if settings.voice { try await voice.authorize(language:settings.language,allowNetwork:settings.networkSpeech,startup:startup) }
+        try Task.checkCancellation()
+        startup.mark(.account)
         _ = try await account.access()
+        try Task.checkCancellation()
         do {
+            startup.mark(.phone)
             try await phone.restorePhone()
             try Task.checkCancellation()
             guard UIApplication.shared.applicationState == .active, phone.readyToStream,
@@ -69,7 +91,7 @@ struct LiveOptions {
             voice.onWords = { [weak self] text,final in self?.heard(text,final:final) }
             voice.onFailure = { [weak self] reason in self?.pause(reason) }
             voice.onPlayback = { [weak self] value in self?.speaking = value }
-            if settings.voice { try voice.start() }
+            if settings.voice { try voice.start(startup:startup) }
         } catch {
             voice.stop()
             if !phone.closing { await phone.stop() }
@@ -85,12 +107,20 @@ struct LiveOptions {
         paused = false
         accessError = false
         sceneSince = Date()
-        activity.setBackgrounded(false)
-        activity.start()
+        if settings.island {
+            startup.mark(.activity)
+            activity.setBackgrounded(false)
+            activity.start()
+        }
         LiveControls.stop = { [weak self] in self?.stop() }
         LiveControls.cancel = { [weak self] in self?.cancel() }
         connectFrames()
         idle()
+        startup.mark(settings.voice ? .voiceReady : .textReady)
+        readyTimer = Task { [weak self] in
+            do { try await Task.sleep(for:.seconds(8)) } catch { return }
+            self?.finishStartup()
+        }
     }
 
     private func connectFrames() {
@@ -107,7 +137,7 @@ struct LiveOptions {
                 }
             }
         }
-        if options.voice { activity.follow(voice) }
+        if options.voice && options.island { activity.follow(voice) }
         health = Task { [weak self] in
             var lost = 0
             while !Task.isCancelled {
@@ -158,6 +188,7 @@ struct LiveOptions {
 
     func pause(_ reason: String = "Udostępnianie i mikrofon są wstrzymane.") {
         guard sharing else { return }
+        finishStartup()
         paused = true
         invalidate()
         voice.stop()
@@ -172,7 +203,10 @@ struct LiveOptions {
             return
         }
         do {
-            if options.voice { try voice.start(); activity.follow(voice) }
+            if options.voice {
+                try voice.start()
+                if options.island { activity.follow(voice) }
+            }
             sceneSince = Date()
             paused = false
             idle()
@@ -181,6 +215,7 @@ struct LiveOptions {
 
     func stop(_ reason: String = "Sesja zakończona.") {
         guard active else { return }
+        finishStartup()
         active = false
         paused = false
         closing = true

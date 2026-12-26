@@ -57,21 +57,18 @@ struct MicrophoneCheck: View {
         let engine = AVAudioEngine()
         let session = AVAudioSession.sharedInstance()
         defer {
-            engine.stop()
             try? session.setPreferredInput(nil)
             try? session.setActive(false,options:.notifyOthersOnDeactivation)
         }
         do {
             try PhoneMic.activate()
-            let node = engine.inputNode
-            let format = node.outputFormat(forBus:0)
-            guard format.sampleRate > 0, format.channelCount > 0 else {
-                result = "No microphone available."; return
-            }
             let (levels, sink) = AsyncStream<Float>.makeStream(bufferingPolicy:.bufferingNewest(1))
-            node.installTap(onBus:0,bufferSize:2048,format:format,block:Self.meter(sink))
-            defer { node.removeTap(onBus:0); sink.finish() }
-            try engine.start()
+            defer { sink.finish() }
+            guard session.isInputAvailable, PlanStartMicrophone(engine, Self.meter(sink)) else {
+                result = "Mikrofon niedostępny. Sprawdź wejście audio i spróbuj ponownie."
+                return
+            }
+            defer { PlanStopMicrophone(engine) }
             result = "Speak now…"
             let timeout = Task {
                 try await Task.sleep(for:.seconds(5))
@@ -90,8 +87,9 @@ struct MicrophoneCheck: View {
     }
 
     nonisolated private static func meter(_ sink: AsyncStream<Float>.Continuation) -> AVAudioNodeTapBlock {
-        { buffer, _ in
-            guard let samples = buffer.floatChannelData, buffer.frameLength > 0 else { return }
+        { @Sendable buffer, _ in
+            guard buffer.frameLength > 0, buffer.format.channelCount > 0,
+                  let samples = buffer.floatChannelData else { return }
             var value: Float = 0
             vDSP_maxmgv(samples[0],1,&value,vDSP_Length(buffer.frameLength))
             sink.yield(value)
