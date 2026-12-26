@@ -1,0 +1,23 @@
+name: Local inference smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [local/iphone]
+    paths:
+      - 'Scripts/check-model.*'
+      - 'Scripts/fetch-llama.sh'
+      - 'Examples/CellUseDemo/LocalEngine.swift'
+      - 'Examples/CellUseDemo/LocalLlama.*'
+      - '.github/workflows/local-model.yml'
+permissions:
+  contents: read
+jobs:
+  inference:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: bash Scripts/fetch-llama.sh
+      - run: bash Scripts/check-model.sh
