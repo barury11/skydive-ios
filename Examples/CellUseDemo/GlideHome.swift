@@ -257,7 +257,7 @@ struct GlideHome: View {
                 } else {
                     Text("Po wysłaniu przejdź do aplikacji w ciągu 15 sekund. iOS może ograniczyć czas w tle.").font(.footnote)
                 }
-                if live.recording { Text("Mowa na urządzeniu").font(.caption).foregroundStyle(.secondary) }
+                if live.recording { Text("Whisper · na iPhonie").font(.caption).foregroundStyle(.secondary) }
             }
         }
     }
@@ -297,7 +297,7 @@ struct GlideHome: View {
                     Toggle("Mikrofon",isOn:$microphone)
                     if microphone {
                         Toggle("Czytaj odpowiedzi",isOn:$speak)
-                        NavigationLink("Sprawdź polską mowę offline") { SpeechCheck(log:live.startup,language:language) }
+                        NavigationLink("Test mowy · Whisper PL") { SpeechCheck(log:live.startup,language:language) }
                         NavigationLink("Test mikrofonu") { MicrophoneCheck() }
                     }
                 }

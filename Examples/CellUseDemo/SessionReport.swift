@@ -29,7 +29,7 @@ struct SessionReport: View {
     }
 }
 
-// Exercise exactly the session recognizer without DeviceHub, ActivityKit or a model.
+// Exercise exactly the session recognizer without DeviceHub, ActivityKit or Qwen.
 struct SpeechCheck: View {
     let log: SessionStartup
     let language: String
@@ -44,7 +44,7 @@ struct SpeechCheck: View {
                 Text(message)
                 Button(running ? "Zatrzymaj" : "Start") { running.toggle() }
             } footer: {
-                Text("Test zastępuje dziennik i trwa do 10 sekund. Nie łączy się z telefonem przez WireGuard i nie wysyła nic do modelu. " + "Działa tylko z dyktowaniem lokalnym.")
+                Text("Test trwa do 15 sekund. Whisper rozpoznaje polską mowę na iPhonie. Wypowiedz krótkie zdanie i zrób przerwę.")
             }
             if !running { NavigationLink("Dziennik sesji") { SessionReport(log:log) } }
         }
@@ -73,7 +73,7 @@ struct SpeechCheck: View {
             guard phase == .active else { throw CancellationError() }
             voice.onWords = { text,_ in
                 guard !text.isEmpty else { return }
-                message = "Rozpoznano mowę. Mikrofon i dyktowanie działają."
+                message = "Whisper usłyszał „\(text)”"
                 outcome = .testOK
                 running = false
             }
@@ -85,7 +85,7 @@ struct SpeechCheck: View {
             }
             try voice.start(startup:log)
             message = "Słucham. Powiedz kilka słów."
-            try await Task.sleep(for:.seconds(10))
+            try await Task.sleep(for:.seconds(15))
             if outcome == .cancelled {
                 message = voice.hasAudio ? "Jest dźwięk, ale nie rozpoznano słów." : "Brak dźwięku z mikrofonu."
                 outcome = .testFailed

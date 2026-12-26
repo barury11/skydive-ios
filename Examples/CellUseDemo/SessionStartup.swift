@@ -1,14 +1,6 @@
 import Foundation
 import Observation
 
-// The system may answer on any queue. Only the Boolean crosses back to the caller.
-enum SpeechPermission {
-    static func ask(_ request: @Sendable (@escaping @Sendable (Bool) -> Void) -> Void) async -> Bool {
-        await withCheckedContinuation { continuation in
-            request { @Sendable granted in continuation.resume(returning: granted) }
-        }
-    }
-}
 
 // Only fixed codes and relative times. Never accept arbitrary log messages,
 // pictures, transcripts, device identifiers, model output or account data.
@@ -17,14 +9,14 @@ enum SpeechPermission {
         case prompt = "pytanie o rozpoczęcie"
         case confirmed = "potwierdzono start"
         case microphone = "zgoda na mikrofon"
-        case speech = "rozpoznawanie mowy"
+        case speech = "ładowanie Whisper"
         case phone = "połączenie z iPhonem"
         case tunnel = "sprawdzanie WireGuard"
         case discovery = "wyszukiwanie telefonu"
         case capture = "oczekiwanie na pierwszy obraz"
         case frame = "odebrano obraz"
         case audio = "uruchamianie mikrofonu"
-        case dictation = "uruchamianie dyktowania"
+        case dictation = "uruchamianie rozpoznawania mowy"
         case activity = "uruchamianie Live Activity"
         case missingWidget = "brak rozszerzenia Live Activity"
         case voiceReady = "sesja z mikrofonem"
@@ -45,7 +37,7 @@ enum SpeechPermission {
         case failed = "błąd uruchamiania"
         case disconnected = "utrata połączenia"
         case audioFailed = "przerwano dźwięk"
-        case speechFailed = "błąd dyktowania"
+        case speechFailed = "błąd rozpoznawania mowy"
         case reset = "reset usług audio"
         case memory = "ostrzeżenie o pamięci"
         case viewReady = "wyświetlono sesję"

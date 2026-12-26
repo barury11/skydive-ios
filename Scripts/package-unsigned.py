@@ -16,6 +16,8 @@ for binary in [app / "CellUseDemo", *app.glob("*.dylib")]:
         raise SystemExit(f"Unexpected private AVConference receiver in {binary.name}")
     if any(item in data for item in (b"/realtime/sd",b"/backend-api/",b"api.openai.com",b"auth.openai.com",b"chatgpt.com")):
         raise SystemExit(f"Legacy Skydive service reference in {binary.name}")
+if not (app / "Frameworks/whisper.framework/whisper").is_file() or not (app / "ggml-base-q5_1.bin").is_file():
+    raise SystemExit("Local speech recognition is missing")
 if not (app / "Frameworks/llama.framework/llama").is_file():
     raise SystemExit("Local inference engine is missing")
 if list(app.rglob("WebRTC.framework")):
@@ -23,7 +25,7 @@ if list(app.rglob("WebRTC.framework")):
 import plistlib
 with (app / "Info.plist").open("rb") as f:
     info = plistlib.load(f)
-for key in ["NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription", "NSSupportsLiveActivities"]:
+for key in ["NSMicrophoneUsageDescription", "NSSupportsLiveActivities"]:
     if not info.get(key):
         raise SystemExit(f"Missing {key}")
 if "audio" not in info.get("UIBackgroundModes", []):

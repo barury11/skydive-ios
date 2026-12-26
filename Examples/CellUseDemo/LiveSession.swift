@@ -53,7 +53,6 @@ struct LiveOptions {
     private(set) var observedFrames = 0
     var sharing: Bool { active && !paused }
     var recording: Bool { sharing && voice.listening }
-    var localSpeech: Bool { voice.usesLocalSpeech }
     var mode: String { options.control ? "Auto" : "Tylko odczyt" }
 
     func dismissInterrupted() {
@@ -299,7 +298,7 @@ struct LiveOptions {
         let goal = raw.trimmingCharacters(in:.whitespacesAndNewlines)
         guard sharing, !goal.isEmpty else { return }
         startup.mark(.command)
-        if partial { voice.discardPendingWords() }
+        voice.discardPendingWords()
         invalidate()
         guard goal.count <= 800 else { message = "Skróć polecenie do 800 znaków."; return }
         let local = LiveShortcut.parse(goal,control:options.control)

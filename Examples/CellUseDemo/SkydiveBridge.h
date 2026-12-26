@@ -9,14 +9,10 @@ int32_t skydive_launch_ms(uint64_t request, bool service);
 
 #ifdef __OBJC__
 #import <AVFAudio/AVFAudio.h>
-#import <Speech/Speech.h>
 NS_ASSUME_NONNULL_BEGIN
 bool PlanStartMicrophone(AVAudioEngine *engine, AVAudioNodeTapBlock tap);
 void PlanStopMicrophone(AVAudioEngine *engine);
-SFSpeechRecognitionTask * _Nullable PlanRecognize(
-    SFSpeechRecognizer *recognizer, SFSpeechAudioBufferRecognitionRequest *request,
-    void (^handler)(SFSpeechRecognitionResult * _Nullable, NSError * _Nullable));
-bool PlanFeedAudio(SFSpeechAudioBufferRecognitionRequest *request, AVAudioPCMBuffer *buffer);
 NS_ASSUME_NONNULL_END
 #endif
 #include "LocalLlama.h"
+#include "LocalWhisper.h"

@@ -1,60 +1,53 @@
-@preconcurrency import Speech
 @preconcurrency import AVFoundation
 import Foundation
 import Accelerate
+import CellUse
 
-/// Only this sink touches recognition requests on the audio thread. No audio leaves the
-/// tap other than through Apple's recognizer, with a policy chosen before the session.
+private struct VoicePacket: Sendable {
+    let audio: [Float]
+    let rms: Float
+    let time, rate: Double
+}
+
+// Copy only the input channel. Model work never runs in the audio callback.
 private final class SpeechFeed: @unchecked Sendable {
     private let lock = NSLock()
-    private var request: SFSpeechAudioBufferRecognitionRequest?
     private var levels: UInt64 = 0
     private var lastBuffer: TimeInterval = 0
-    private var lastVoice: TimeInterval = 0
-    private var rejected = false
-    private var rate: Double = 0
-    private var channels: AVAudioChannelCount = 0
-    func attach(_ next: SFSpeechAudioBufferRecognitionRequest?) {
+    private var stream: AsyncStream<VoicePacket>.Continuation?
+    func attach(_ next: AsyncStream<VoicePacket>.Continuation?) {
         lock.lock()
-        let old = request
-        request = next
-        rate = 0
-        channels = 0
-        rejected = false
+        let old = stream
+        stream = next
         levels = 0
-        lastVoice = 0
         lock.unlock()
-        old?.endAudio()
+        old?.finish()
     }
-    var reading: (level: UInt64, buffer: TimeInterval, voice: TimeInterval, rejected: Bool) {
+    var reading: (level: UInt64, buffer: TimeInterval) {
         lock.lock()
         defer { lock.unlock() }
-        return (levels,lastBuffer,lastVoice,rejected)
+        return (levels,lastBuffer)
     }
     func tap() -> AVAudioNodeTapBlock {
         { @Sendable [weak self] buffer, _ in
             guard let self, buffer.frameLength > 0, buffer.format.channelCount > 0,
                   let channel = buffer.floatChannelData else { return }
+            let count = Int(buffer.frameLength)
+            let stride = buffer.stride
             var rms: Float = 0
-            vDSP_rmsqv(channel[0],1,&rms,vDSP_Length(buffer.frameLength))
-            let value = UInt64(min(15, max(0, rms.isFinite ? rms * 180 : 0)))
+            vDSP_rmsqv(channel[0],vDSP_Stride(stride),&rms,vDSP_Length(count))
+            guard rms.isFinite else { return }
+            let value = UInt64(min(15, max(0, rms * 180)))
             let time = ProcessInfo.processInfo.systemUptime
             self.lock.lock()
-            defer { self.lock.unlock() }
             self.lastBuffer = time
-            guard let input = self.request, !self.rejected else { return }
-            let format = buffer.format
-            if self.channels == 0 {
-                self.rate = format.sampleRate
-                self.channels = format.channelCount
-            }
-            guard self.rate == format.sampleRate, self.channels == format.channelCount,
-                  self.rate > 0, self.rate.isFinite, PlanFeedAudio(input,buffer) else {
-                self.rejected = true
-                return
-            }
-            if rms > 0.012 { self.lastVoice = time }
             self.levels = (self.levels << 4) | value
+            let stream = self.stream
+            self.lock.unlock()
+            guard let stream else { return }
+            let pcm = stride == 1 ? Array(UnsafeBufferPointer(start:channel[0],count:count)) :
+                (0..<count).map { channel[0][$0*stride] }
+            stream.yield(VoicePacket(audio:pcm,rms:rms,time:time,rate:buffer.format.sampleRate))
         }
     }
 }
@@ -63,14 +56,10 @@ private final class SpeechFeed: @unchecked Sendable {
     private let feed = SpeechFeed()
     private var engine: AVAudioEngine?
     private let speaker = AVSpeechSynthesizer()
-    private var recognizer: SFSpeechRecognizer?
-    private var task: SFSpeechRecognitionTask?
-    private var endpoint, renewal, playback, watchdog: Task<Void,Never>?
+    private let transcriber = LocalTranscriber()
+    private var recognition, playback, watchdog: Task<Void,Never>?
     private var revision = UInt64(0)
-    private var partial = ""
-    private var local = true
     private var language = "pl-PL"
-    private var failures = 0
     private var started = 0.0
     var onWords: ((String,Bool) -> Void)?
     var onFailure: ((String, SessionStartup.Stage) -> Void)?
@@ -78,7 +67,6 @@ private final class SpeechFeed: @unchecked Sendable {
     var waveformSnapshot: UInt64 { feed.reading.level }
     var listening: Bool { engine != nil }
     var hasAudio: Bool { engine != nil && feed.reading.buffer >= started }
-    var usesLocalSpeech: Bool { local }
 
     func authorize(language: String, startup: SessionStartup) async throws {
         startup.mark(.microphone)
@@ -87,32 +75,13 @@ private final class SpeechFeed: @unchecked Sendable {
         }
         try Task.checkCancellation()
         startup.mark(.speech)
-        let allowed: Bool
-        switch SFSpeechRecognizer.authorizationStatus() {
-        case .authorized: allowed = true
-        case .notDetermined:
-            allowed = await SpeechPermission.ask { @Sendable reply in
-                SFSpeechRecognizer.requestAuthorization { @Sendable status in
-                    reply(status == .authorized)
-                }
-            }
-        default: allowed = false
-        }
-        try Task.checkCancellation()
-        guard allowed else { throw GlideError("Zezwól na rozpoznawanie mowy w ustawieniach iOS albo wyłącz Mikrofon w aplikacji.") }
-        guard let recognizer = SFSpeechRecognizer(locale:Locale(identifier:language)), recognizer.isAvailable
-        else { throw GlideError("Rozpoznawanie mowy jest niedostępne. Sprawdź język lub użyj tekstu.") }
-        local = recognizer.supportsOnDeviceRecognition
-        guard local else {
-            throw GlideError("Brak lokalnej mowy dla tego języka. Sprawdź dyktowanie iOS, albo wybierz tryb tekstowy.")
-        }
+        try await transcriber.prepare()
         self.language = language
-        self.recognizer = recognizer
     }
 
     func start(startup: SessionStartup? = nil) throws {
         startup?.mark(.audio)
-        guard engine == nil, recognizer?.isAvailable == true else { throw GlideError("Mikrofon lub dyktowanie nie jest gotowe.") }
+        guard engine == nil, language == "pl-PL" else { throw GlideError("Mikrofon lub dyktowanie nie jest gotowe.") }
         guard !AVAudioApplication.shared.isInputMuted else { throw GlideError("Włącz mikrofon w centrum sterowania.") }
         let audio = AVAudioSession.sharedInstance()
         try audio.setCategory(.playAndRecord,mode:.default,options:[.defaultToSpeaker,.allowBluetoothHFP,.mixWithOthers])
@@ -125,17 +94,17 @@ private final class SpeechFeed: @unchecked Sendable {
         }
         engine = next
         startup?.mark(.dictation)
-        failures = 0
+        started = ProcessInfo.processInfo.systemUptime
         guard listen() else {
             stop()
-            throw GlideError("iOS nie uruchomił dyktowania. Sprawdź język lub użyj trybu tekstowego.")
+            throw GlideError("Nie uruchomiono nasłuchiwania. Sprawdź język lub użyj trybu tekstowego.")
         }
         let origin = ProcessInfo.processInfo.systemUptime
         watchdog = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for:.seconds(1)) } catch { return }
                 guard let self, let engine = self.engine else { return }
-                if self.feed.reading.rejected || !engine.isRunning || AVAudioApplication.shared.isInputMuted ||
+                if !engine.isRunning || AVAudioApplication.shared.isInputMuted ||
                     ProcessInfo.processInfo.systemUptime - max(origin,self.feed.reading.buffer) > 3 {
                     self.onFailure?("Przerwano dźwięk. Sprawdź mikrofon i wznów sesję.",.audioFailed)
                     return
@@ -146,97 +115,41 @@ private final class SpeechFeed: @unchecked Sendable {
 
     private func resetRecognition() {
         revision &+= 1
-        endpoint?.cancel()
-        renewal?.cancel()
+        recognition?.cancel()
+        recognition = nil
         feed.attach(nil)
-        task?.cancel()
-        task = nil
-        partial = ""
     }
 
     @discardableResult private func listen() -> Bool {
-        guard engine != nil, let recognizer else { return false }
+        guard engine != nil else { return false }
         resetRecognition()
         let id = revision
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.requiresOnDeviceRecognition = true
-        request.shouldReportPartialResults = true
-        request.taskHint = .dictation
-        request.contextualStrings = language == "pl-PL" ? ["Ekran główny","przewiń","anuluj","Spotify","Zegar"] : ["Home screen","Spotify"]
-        started = ProcessInfo.processInfo.systemUptime
-        task = PlanRecognize(recognizer,request,Self.handler { [weak self] text,final,error in
-            guard let self, self.revision == id else { return }
-            self.receive(text,final:final,error:error)
-        })
-        guard task != nil else {
-            onFailure?("Nie udało się rozpocząć dyktowania.",.speechFailed)
-            return false
-        }
-        // A running audio tap must not append while Speech is setting up its request.
-        feed.attach(request)
-        // Recreate a quiet recognition request before recognizer duration limits.
-        renewal = Task { [weak self] in
-            do { try await Task.sleep(for:.seconds(48)) } catch { return }
-            guard let self, self.revision == id, self.partial.isEmpty else { return }
-            self.listen()
-        }
-        return true
-    }
-
-    nonisolated private static func handler(_ handle: @escaping @MainActor @Sendable (String,Bool,Bool) -> Void)
-      -> @Sendable (SFSpeechRecognitionResult?, Error?) -> Void {
-        { result,error in
-            let text = result?.bestTranscription.formattedString ?? ""
-            let final = result?.isFinal ?? false
-            let failed = error != nil
-            Task { @MainActor in handle(text,final,failed) }
-        }
-    }
-
-    private func receive(_ raw: String, final: Bool, error: Bool) {
-        let text = raw.trimmingCharacters(in:.whitespacesAndNewlines)
-        if error || (final && text.isEmpty && partial.isEmpty) {
-            let early = ProcessInfo.processInfo.systemUptime - started < 3
-            failures = early ? failures + 1 : 0
-            resetRecognition()
-            guard failures < 3 else {
-                onFailure?("Rozpoznawanie mowy nie działa. Sprawdź język i dyktowanie iOS.",.speechFailed)
+        let (packets,sink) = AsyncStream<VoicePacket>.makeStream(bufferingPolicy:.bufferingNewest(24))
+        feed.attach(sink)
+        recognition = Task { [weak self, transcriber] in
+            var gate = VoiceGate()
+            var last = 0.0
+            for await packet in packets {
+                guard !Task.isCancelled, self?.revision == id else { return }
+                if last > 0 && packet.time-last > 0.30 { gate = VoiceGate() }
+                last = packet.time
+                guard let utterance = gate.append(packet.audio,rate:packet.rate,rms:packet.rms) else { continue }
+                self?.feed.attach(nil)
+                do {
+                    let text = try await transcriber.recognize(utterance,rate:packet.rate)
+                    guard !Task.isCancelled, let self, self.revision == id else { return }
+                    self.recognition = nil
+                    self.listen()
+                    guard !text.isEmpty else { return }
+                    self.onWords?(text,true)
+                } catch {
+                    guard !Task.isCancelled, let self, self.revision == id else { return }
+                    self.onFailure?(error.localizedDescription,.speechFailed)
+                }
                 return
             }
-            renewal = Task { [weak self] in
-                do { try await Task.sleep(for:.milliseconds(220)) } catch { return }
-                self?.listen()
-            }
-            return
         }
-        if !text.isEmpty, text != partial {
-            partial = text
-            failures = 0
-            onWords?(text,false)
-            guard engine != nil else { return }
-            endpoint?.cancel()
-            let id = revision
-            endpoint = Task { [weak self] in
-                do {
-                    try await Task.sleep(for:.milliseconds(420))
-                    // Give a word still being spoken time to reach the recognizer.
-                    for _ in 0..<12 {
-                        guard let self, id == self.revision else { return }
-                        if ProcessInfo.processInfo.systemUptime - self.feed.reading.voice > 0.28 { break }
-                        try await Task.sleep(for:.milliseconds(75))
-                    }
-                } catch { return }
-                guard let self, id == self.revision else { return }
-                self.finishTurn()
-            }
-        }
-        if final { finishTurn() }
-    }
-
-    private func finishTurn() {
-        let text = partial
-        listen()
-        if !text.isEmpty { onWords?(text,true) }
+        return true
     }
 
     func speak(_ text: String) {
@@ -270,12 +183,13 @@ private final class SpeechFeed: @unchecked Sendable {
     }
 
     func discardPendingWords() {
-        if engine != nil && playback == nil && !partial.isEmpty { listen() }
+        if engine != nil && playback == nil { listen() }
     }
 
     func stop() {
         cancelPlayback(restart:false)
         watchdog?.cancel()
+        Task { await transcriber.unload() }
         resetRecognition()
         guard let engine else { return }
         self.engine = nil

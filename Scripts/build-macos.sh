@@ -14,6 +14,7 @@ xcodebuild -version | grep -E '^Xcode 27(\.|$)' >/dev/null || { echo 'Select Xco
 python3 Scripts/test-bootstrap.py
 python3 Scripts/bootstrap.py
 bash Scripts/fetch-llama.sh
+bash Scripts/fetch-whisper.sh
 export RUSTUP_TOOLCHAIN=1.95.0
 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
 rustup target add --toolchain "$RUSTUP_TOOLCHAIN" aarch64-apple-ios aarch64-apple-ios-sim

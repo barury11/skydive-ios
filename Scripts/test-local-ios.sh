@@ -58,23 +58,12 @@ struct PhoneSetup: View {
 SWIFT
 cd Examples/CellUseDemo
 xcrun clang -fobjc-arc -fblocks -target arm64-apple-ios26.0 -isysroot "$sdk" -fsyntax-only PlanMicrophone.m
-# Exercise the same permission bridge with callbacks from a worker queue,
-# and simulate a cold launch with and without an interrupted start.
+# Simulate cold launches and interrupted starts.
 cat >"$tmp/startup.swift" <<'SWIFT'
 import Foundation
 
 @main struct Check {
     @MainActor static func main() async throws {
-        for expected in [true, false] {
-            let granted = await SpeechPermission.ask { reply in
-                DispatchQueue.global().async {
-                    dispatchPrecondition(condition: .notOnQueue(.main))
-                    reply(expected)
-                }
-            }
-            MainActor.preconditionIsolated()
-            precondition(granted == expected)
-        }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
         defer { try? FileManager.default.removeItem(at:directory) }
@@ -106,20 +95,20 @@ import Foundation
         let refused = SessionStartup(directory:invalid)
         refused.begin(.audio)
         precondition(refused.writeFailed && refused.report.contains("mikrofonu"))
-        print("Speech permission queue and interrupted start checks passed")
+        print("Interrupted start checks passed")
     }
 }
 SWIFT
 xcrun swiftc -swift-version 6 -strict-concurrency=complete -enable-actor-data-race-checks \
   -parse-as-library SessionStartup.swift "$tmp/startup.swift" -o "$tmp/startup"
 "$tmp/startup"
-xcrun clang -fobjc-arc -fblocks -framework Foundation -framework AVFAudio -framework Speech -I. \
+xcrun clang -fobjc-arc -fblocks -framework Foundation -framework AVFAudio -I. \
   PlanMicrophone.m ../../Scripts/test-microphone.m -o "$tmp/microphone"
 "$tmp/microphone"
 sed -E '/^import (DeviceHubClient|DeviceHubCore|DeviceHubMedia|CellUseRuntime)$/d' LiveSession.swift > "$tmp/LiveSession.swift"
 xcrun swiftc "${args[@]}" -I "$tmp" -typecheck -module-name PhoneLive \
   -import-objc-header SkydiveBridge.h "$tmp/PhoneFixture.swift" "$tmp/LiveSession.swift" \
-  ../SharedBrand/*.swift LiveVoice.swift LiveVision.swift SessionActivity.swift SessionStartup.swift \
+  ../SharedBrand/*.swift LiveVoice.swift LocalTranscriber.swift LiveVision.swift SessionActivity.swift SessionStartup.swift \
   AppLink.swift GlideCommands.swift GlideAccount.swift LocalModel.swift \
   AudioHealth.swift ReplyPipeline.swift MicrophoneCheck.swift LocalEngine.swift \
   SkydiveGlass.swift SkydiveBloom.swift \

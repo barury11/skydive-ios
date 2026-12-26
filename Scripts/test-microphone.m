@@ -11,13 +11,6 @@
 @end
 
 @implementation TestAudio
-- (void)appendAudioPCMBuffer:(AVAudioPCMBuffer *)buffer {
-    if (self.failure) [NSException raise:NSInvalidArgumentException format:@"changed audio format"];
-}
-- (id)recognitionTaskWithRequest:(id)request resultHandler:(id)handler {
-    if (self.failure) [NSException raise:NSInvalidArgumentException format:@"speech unavailable"];
-    return self;
-}
 - (id)inputNode { return self; }
 - (id)inputFormatForBus:(AVAudioNodeBus)bus { return self; }
 - (id)outputFormatForBus:(AVAudioNodeBus)bus { return self; }
@@ -42,11 +35,6 @@ int main(void) {
         for (int failure = 0; failure <= 5; failure++) {
             TestAudio *fake = [TestAudio new];
             fake.failure = failure;
-            SFSpeechAudioBufferRecognitionRequest *request = (id)fake;
-            assert(PlanFeedAudio(request,(id)fake) == (failure == 0));
-            SFSpeechRecognitionTask *recognition = PlanRecognize((id)fake,request,
-                ^(SFSpeechRecognitionResult *result, NSError *error) {});
-            assert((recognition != nil) == (failure == 0));
             AVAudioEngine *engine = (AVAudioEngine *)(id)fake;
             bool running = PlanStartMicrophone(engine, ^(AVAudioPCMBuffer *buffer, AVAudioTime *time) {});
             assert(running == (failure == 0));

@@ -5,27 +5,6 @@ static bool UsableFormat(AVAudioFormat *format) {
     return format.channelCount > 0 && isfinite(format.sampleRate) && format.sampleRate > 0;
 }
 
-// Neither starting recognition nor appending a buffer has an NSError channel
-// for synchronous Objective-C exceptions on a disappearing input route.
-SFSpeechRecognitionTask *PlanRecognize(SFSpeechRecognizer *recognizer,
-                                      SFSpeechAudioBufferRecognitionRequest *request,
-                                      void (^handler)(SFSpeechRecognitionResult *, NSError *)) {
-    @try {
-        return [recognizer recognitionTaskWithRequest:request resultHandler:handler];
-    } @catch (NSException *exception) {
-        return nil;
-    }
-}
-
-bool PlanFeedAudio(SFSpeechAudioBufferRecognitionRequest *request, AVAudioPCMBuffer *buffer) {
-    @try {
-        [request appendAudioPCMBuffer:buffer];
-        return true;
-    } @catch (NSException *exception) {
-        return false;
-    }
-}
-
 // Only called for a private engine with a successfully installed tap.
 void PlanStopMicrophone(AVAudioEngine *engine) {
     @try {

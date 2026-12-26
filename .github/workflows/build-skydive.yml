@@ -68,6 +68,7 @@ jobs:
           app=Payload/CellUseDemo.app
           unzip -Z1 "$ipa" "$app/CellUseDemo"
           unzip -Z1 "$ipa" "$app/Frameworks/llama.framework/llama"
+          unzip -Z1 "$ipa" "$app/Frameworks/whisper.framework/whisper" "$app/ggml-base-q5_1.bin"
           unzip -Z1 "$ipa" "$app/PlugIns/SkydiveActivity.appex/SkydiveActivity"
           for component in "$app" "$app/PlugIns/SkydiveActivity.appex"; do
             unzip -p "$ipa" "$component/Info.plist" > "$RUNNER_TEMP/component.plist"

@@ -5,6 +5,8 @@ include: project.yml
 targets:
   CellUseDemo:
     dependencies:REPLACE:
+      - framework: .build/whisper.xcframework
+        embed: true
       - framework: .build/llama.xcframework
         embed: true
       - target: DeviceHubLive

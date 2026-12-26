@@ -98,6 +98,12 @@ targets:
         buildPhase: resources
       - path: NOTICE
         buildPhase: resources
+      - path: Licenses/whisper-cpp-MIT.txt
+        buildPhase: resources
+      - path: Licenses/whisper-model-MIT.txt
+        buildPhase: resources
+      - path: .build/ggml-base-q5_1.bin
+        buildPhase: resources
       - path: Licenses/llama-MIT.txt
         buildPhase: resources
       - path: Licenses/DeviceHub-MIT.txt
@@ -109,6 +115,8 @@ targets:
       Debug: Config/Project.xcconfig
       Release: Config/Project.xcconfig
     dependencies:
+      - framework: .build/whisper.xcframework
+        embed: true
       - framework: .build/llama.xcframework
         embed: true
       - target: DeviceHubLive
