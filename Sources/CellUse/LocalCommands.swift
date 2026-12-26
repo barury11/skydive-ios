@@ -82,7 +82,10 @@ public struct ScreenLabel: Equatable, Sendable {
     }
 
     public static func privateScreen(_ labels: [Self]) -> Bool {
-        let text = key(labels.map(\.text).joined(separator:" "))
+        // The Settings list can include a Face ID navigation row. It is still
+        // ineligible for tapping, but does not itself constitute an auth prompt.
+        let menuRows = ["face id i kod","touch id i kod","face id passcode","touch id passcode"]
+        let text = labels.map { key($0.text) }.filter { !menuRows.contains($0) }.joined(separator:" ")
         return ["haslo","hasla","password","passcode","kod weryfikacyjny","verification code","one time code",
                 "kod pin","wpisz kod","face id","touch id","apple pay","blik","numer karty","cvv","zezwolic","allow access"]
             .contains { text.contains($0) }

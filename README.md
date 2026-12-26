@@ -20,7 +20,7 @@ Ta gałąź rozwija [Skydive dla iOS](https://github.com/JuanQuenga/skydive-ios)
 | Otwórz Ustawienia | Aplikacja przejdzie na ekran główny i poszuka widocznej etykiety „Ustawienia”. |
 | Przewiń w dół | Telefon przewinie otwartą aplikację bez uruchamiania Qwena. |
 | Przeczytaj ekran | Usłyszysz rozpoznane napisy, jeśli masz włączone odpowiedzi głosowe. |
-| Wybierz opcję zmiany jasności | Qwen dobierze jedną z widocznych etykiet. Wynik może być błędny. |
+| Wybierz opcję zmiany jasności | Aplikacja sprawdzi słowa w nazwach. Gdy brakuje wyraźnego dopasowania, Qwen może zaproponować napis. Powiedz „kliknij” i jego nazwę, jeśli się zgadzasz. |
 | O czym jest ten tekst? | Qwen odpowie na podstawie napisów z otwartej aplikacji. Pytanie samo nie uruchomi gestu. |
 | Anuluj, Pauza lub Stop | Odpowiednio przerwij bieżące zadanie, wstrzymaj nasłuch lub zakończ sesję. |
 

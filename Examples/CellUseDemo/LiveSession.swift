@@ -493,12 +493,16 @@ struct LiveOptions {
             progress("Qwen szuka opcji…")
             startup.mark(.model)
             requests += 1
-            guard let index = try await model.engine.choose(goal,labels:candidates.map(\.text)) else {
+            guard let choice = try await model.engine.choose(goal,labels:candidates.map(\.text)) else {
                 throw GlideError("Nie rozpoznaję właściwej opcji. Podaj dokładny napis.")
             }
             try check(token)
             startup.mark(.reply)
-            target = candidates[index]
+            target = candidates[choice.index]
+            guard choice.automatic else {
+                // End the entire chain. A suggestion must never become input on its own.
+                throw GlideError("Proponuję „\(target.text)”. Jeśli to dobra opcja, powiedz „kliknij \(target.text)”.")
+            }
         }
         guard target.tappable, -source.received.timeIntervalSinceNow < 25 else {
             throw GlideError("Za późno na gest lub przycisk wymaga ręcznego wyboru.")

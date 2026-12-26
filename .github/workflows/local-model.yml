@@ -10,6 +10,7 @@ on:
       - 'Scripts/check-voice.*'
       - 'Examples/CellUseDemo/LocalWhisper.*'
       - 'Examples/CellUseDemo/LocalEngine.swift'
+      - 'Sources/CellUse/LocalMatch.swift'
       - 'Examples/CellUseDemo/LocalLlama.*'
       - '.github/workflows/local-model.yml'
 permissions:

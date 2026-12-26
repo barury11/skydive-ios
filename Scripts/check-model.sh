@@ -8,7 +8,7 @@ fw=$(dirname "$fw")
 xcrun clang++ -std=c++17 -F"$fw" -c "$app/LocalLlama.cpp" -o .build/LocalLlama.o
 xcrun swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library \
   -import-objc-header "$app/LocalLlama.h" "$app/LocalEngine.swift" "$app/GlideAccount.swift" \
-  Scripts/check-model.swift .build/LocalLlama.o -lc++ -F"$fw" -framework llama \
+  Sources/CellUse/LocalMatch.swift Scripts/check-model.swift .build/LocalLlama.o -lc++ -F"$fw" -framework llama \
   -Xlinker -rpath -Xlinker "$fw" -o .build/check-model
 curl --proto '=https' --proto-redir '=https' -fLsS --retry 2 -o .build/fixture.gguf \
   'https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf?download=true'
